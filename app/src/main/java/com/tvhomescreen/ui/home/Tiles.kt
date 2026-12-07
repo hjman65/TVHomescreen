@@ -108,6 +108,8 @@ fun AppTile(
     modifier: Modifier = Modifier,
     moving: Boolean = false,
     onFocused: () -> Unit = {},
+    unfocusedScale: Float = 1f,
+    focusedScale: Float = 1.1f,
 ) {
     val art = rememberAppArt(repo, app)
     var focused by remember { mutableStateOf(false) }
@@ -124,7 +126,7 @@ fun AppTile(
                     if (it.isFocused) onFocused()
                 },
             shape = CardDefaults.shape(TileShape),
-            scale = CardDefaults.scale(focusedScale = 1.1f),
+            scale = CardDefaults.scale(scale = unfocusedScale, focusedScale = focusedScale),
             border = tileBorder(if (moving) accent else Color.White),
             glow = tileGlow(),
             colors = CardDefaults.colors(containerColor = art?.tint ?: Color(0xFF24242B)),
@@ -210,6 +212,8 @@ fun MediaCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     onFocused: () -> Unit = {},
+    unfocusedScale: Float = 1f,
+    focusedScale: Float = 1.08f,
 ) {
     Column(modifier = Modifier.width(width)) {
         Card(
@@ -220,7 +224,7 @@ fun MediaCard(
                 .aspectRatio(16f / 9f)
                 .onFocusChanged { if (it.isFocused) onFocused() },
             shape = CardDefaults.shape(TileShape),
-            scale = CardDefaults.scale(focusedScale = 1.08f),
+            scale = CardDefaults.scale(scale = unfocusedScale, focusedScale = focusedScale),
             border = tileBorder(),
             glow = tileGlow(),
             colors = CardDefaults.colors(containerColor = Color(0xFF1E1E25)),
@@ -282,15 +286,24 @@ fun haIcon(entity: HaEntity): ImageVector = when (entity.domain) {
 }
 
 @Composable
-fun HaTile(entity: HaEntity, onClick: () -> Unit, modifier: Modifier = Modifier, onFocused: () -> Unit = {}) {
+fun HaTile(
+    entity: HaEntity,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp = 232.dp,
+    height: Dp = 88.dp,
+    onFocused: () -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
+) {
     val accent = LocalAccent.current
     val activeColor = if (entity.domain == "light") Color(0xFFFFC857) else if (accent == Color.White) Color(0xFF4C8DFF) else accent
     val on = entity.isOn && entity.isActionable
     Surface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier
-            .width(232.dp)
-            .height(88.dp)
+            .width(width)
+            .height(height)
             .onFocusChanged { if (it.isFocused) onFocused() },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
@@ -323,6 +336,37 @@ fun HaTile(entity: HaEntity, onClick: () -> Unit, modifier: Modifier = Modifier,
                     modifier = Modifier.alpha(0.7f),
                 )
             }
+        }
+    }
+}
+
+/** A 16:9 tile with an icon and a label, for shortcuts such as All apps or Settings. */
+@Composable
+fun IconTile(
+    icon: ImageVector,
+    label: String,
+    width: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    unfocusedScale: Float = 1f,
+    focusedScale: Float = 1.1f,
+    onFocused: () -> Unit = {},
+) {
+    Card(
+        onClick = onClick,
+        modifier = modifier
+            .width(width)
+            .aspectRatio(16f / 9f)
+            .onFocusChanged { if (it.isFocused) onFocused() },
+        shape = CardDefaults.shape(TileShape),
+        scale = CardDefaults.scale(scale = unfocusedScale, focusedScale = focusedScale),
+        border = tileBorder(),
+        glow = tileGlow(),
+        colors = CardDefaults.colors(containerColor = Color.White.copy(alpha = 0.10f)),
+    ) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(36.dp))
+            Text(label, style = MaterialTheme.typography.titleSmall, color = Color.White, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }

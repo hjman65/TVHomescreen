@@ -115,6 +115,9 @@ class PhoneSetupServer(
               ${field("ha_token", "Long-lived access token", type = "password")}
               <p class="hint">Create one in Home Assistant under your Profile → Security → Long-lived access tokens.
               Leave empty to keep the current token.</p>
+              <h2>Weather</h2>
+              ${field("weather_place", "Town or city", hint = "Portland")}
+              <p class="hint">Leave empty to use Home Assistant's weather.</p>
               <button type="submit">Send to TV</button>
             </form>
             """.trimIndent(),

@@ -10,6 +10,8 @@ import com.tvhomescreen.jellyfin.BaseItem
 import com.tvhomescreen.jellyfin.ItemsResult
 import com.tvhomescreen.jellyfin.JellyfinClient
 import com.tvhomescreen.jellyfin.toMediaItem
+import com.tvhomescreen.weather.WeatherClient
+import com.tvhomescreen.weather.WeatherKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -71,5 +73,66 @@ class LogicTest {
         )
         assertEquals("21.5 °C", sensor.displayState)
         assertFalse(sensor.isActionable)
+    }
+
+    @Test fun weatherCodesMapToSkies() {
+        assertEquals(WeatherKind.CLEAR, WeatherClient.fromWmo(0, isNight = false, temperature = 20).kind)
+        assertEquals(WeatherKind.FOG, WeatherClient.fromWmo(45, false, null).kind)
+        val heavy = WeatherClient.fromWmo(65, isNight = true, temperature = 9)
+        assertEquals(WeatherKind.RAIN, heavy.kind)
+        assertEquals("Heavy rain", heavy.description)
+        assertTrue(heavy.isNight && heavy.intensity == 1f)
+        assertEquals(WeatherKind.SNOW, WeatherClient.fromWmo(73, false, -2).kind)
+        assertEquals(WeatherKind.STORM, WeatherClient.fromWmo(95, false, 18).kind)
+    }
+
+    @Test fun weatherFromHomeAssistant() {
+        fun e(json: String) = AppJson.decodeFromString<HaEntity>(json)
+        val states = listOf(
+            e("""{"entity_id":"weather.forecast_home","state":"rainy","attributes":{"temperature":11.6}}"""),
+            e("""{"entity_id":"sun.sun","state":"below_horizon"}"""),
+        ).associateBy { it.entityId }
+        val w = WeatherClient.fromHomeAssistant(states)!!
+        assertEquals(WeatherKind.RAIN, w.kind)
+        assertEquals(12, w.temperature)
+        assertTrue(w.isNight)
+        assertEquals(null, WeatherClient.fromHomeAssistant(emptyMap()))
+        // Settings saved before weather existed still load, with weather on.
+        assertTrue(AppJson.decodeFromString<LauncherSettings>("""{"layout":"SHELF"}""").weather.show)
+    }
+
+    @Test fun openMeteoForecast() {
+        val json = """{"utc_offset_seconds":0,
+            "hourly":{"time":["2026-12-06T09:00","2026-12-06T10:00","2026-12-06T11:00","2026-12-06T12:00","2026-12-06T13:00"],
+              "temperature_2m":[1.2,2.6,3.4,4.5,5.0],"weather_code":[61,61,3,0,0],"precipitation_probability":[80,70,20,0,0],"is_day":[1,1,1,1,1]},
+            "daily":{"time":["2026-12-06","2026-12-07"],"weather_code":[61,71],"temperature_2m_max":[5.4,1.0],"temperature_2m_min":[-1.6,-4.2],
+              "precipitation_probability_max":[80,60]}}"""
+        val f = com.tvhomescreen.weather.parseOpenMeteoForecast(json, java.time.LocalDateTime.parse("2026-12-06T10:20"))
+        // Past hours are dropped, then every second hour is kept.
+        assertEquals(listOf(10, 12), f.hours.map { it.time.hour })
+        assertEquals(WeatherKind.RAIN, f.hours[0].kind)
+        assertEquals(3, f.hours[0].temperature)
+        assertEquals(2, f.days.size)
+        assertEquals(WeatherKind.SNOW, f.days[1].kind)
+        assertEquals(-2, f.days[0].low)
+        assertEquals(60, f.days[1].precipitation)
+    }
+
+    @Test fun releaseTagsGiveVersionCodes() {
+        assertEquals(42, com.tvhomescreen.update.Updater.versionCodeOf("v0.2.42"))
+        assertEquals(7, com.tvhomescreen.update.Updater.versionCodeOf("0.2.7"))
+        assertEquals(null, com.tvhomescreen.update.Updater.versionCodeOf("latest"))
+    }
+
+    @Test fun entityControls() {
+        fun e(json: String) = AppJson.decodeFromString<HaEntity>(json)
+        val dim = e("""{"entity_id":"light.lamp","state":"on","attributes":{"brightness":128,"supported_color_modes":["brightness"]}}""")
+        val plain = e("""{"entity_id":"light.strip","state":"on","attributes":{"supported_color_modes":["onoff"]}}""")
+        val thermostat = e("""{"entity_id":"climate.hall","state":"heat","attributes":{"hvac_modes":["off","heat"]}}""")
+        assertTrue(dim.hasControls)
+        assertEquals(50, dim.brightnessPercent)
+        assertFalse(plain.hasControls)
+        assertTrue(thermostat.hasControls)
+        assertEquals(listOf("off", "heat"), thermostat.attrList("hvac_modes"))
     }
 }

@@ -29,6 +29,7 @@ class LauncherApp : Application(), ImageLoaderFactory {
     val appRepository by lazy { AppRepository(this) }
     val jellyfin by lazy { JellyfinClient(http) }
     val homeAssistant by lazy { HomeAssistantClient(http) }
+    val weather by lazy { com.tvhomescreen.weather.WeatherClient(http) }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .okHttpClient(http)

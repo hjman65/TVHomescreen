@@ -1,6 +1,7 @@
 package com.tvhomescreen
 
 import android.app.Application
+import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,6 +14,11 @@ import com.tvhomescreen.homeassistant.HomeAssistantClient
 import com.tvhomescreen.jellyfin.AuthResult
 import com.tvhomescreen.jellyfin.JellyfinClient
 import com.tvhomescreen.jellyfin.MediaItem
+import com.tvhomescreen.weather.Weather
+import com.tvhomescreen.weather.WeatherClient
+import com.tvhomescreen.weather.Forecast
+import com.tvhomescreen.update.UpdateState
+import com.tvhomescreen.update.Updater
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -40,6 +46,8 @@ data class HomeData(
     val jellyfinError: String? = null,
     val haStates: Map<String, HaEntity> = emptyMap(),
     val haError: String? = null,
+    val weather: Weather? = null,
+    val weatherError: String? = null,
 )
 
 sealed interface QuickConnectUi {
@@ -56,6 +64,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val appRepo = app.appRepository
     private val jellyfin = app.jellyfin
     private val ha = app.homeAssistant
+    private val weatherClient = app.weather
 
     val settings: StateFlow<LauncherSettings?> = store.settings
 
@@ -82,6 +91,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             settings.filterNotNull().map { it.homeAssistant.url to it.homeAssistant.token }
                 .distinctUntilChanged().collect { refreshHomeAssistant() }
+        }
+        viewModelScope.launch {
+            settings.filterNotNull().map { it.weather }.distinctUntilChanged().collect { refreshWeather(force = true) }
         }
     }
 
@@ -138,6 +150,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         launch {
             while (true) {
                 refreshHomeAssistant()
+                refreshWeather()
                 delay(15_000)
             }
         }
@@ -145,6 +158,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             while (true) {
                 delay(60_000)
                 if (SystemClock.elapsedRealtime() - lastJellyfinRefresh > 5 * 60_000) refreshJellyfin()
+            }
+        }
+        launch {
+            // Look for a new version shortly after start, then twice a day.
+            delay(20_000)
+            while (true) {
+                if (lastUpdateCheck == 0L || SystemClock.elapsedRealtime() - lastUpdateCheck > 12 * 60 * 60_000L) checkForUpdate()
+                delay(30 * 60_000L)
             }
         }
     }
@@ -318,6 +339,175 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { refreshHomeAssistant() }
     }
 
+    // ---------- Weather ----------
+
+    private var lastWeatherFetch = 0L
+
+    /**
+     * A place set in Settings uses Open-Meteo (at most every 10 minutes unless forced).
+     * Otherwise the weather comes from Home Assistant's weather entity, if it has one.
+     */
+    private suspend fun refreshWeather(force: Boolean = false) {
+        val cfg = currentSettings().weather
+        if (!cfg.show && !cfg.background) {
+            _data.update { it.copy(weather = null, weatherError = null) }
+            return
+        }
+        val lat = cfg.latitude
+        val lon = cfg.longitude
+        if (lat != null && lon != null) {
+            val now = SystemClock.elapsedRealtime()
+            if (!force && lastWeatherFetch != 0L && now - lastWeatherFetch < 10 * 60_000) return
+            lastWeatherFetch = now
+            runCatching { weatherClient.current(lat, lon, cfg.unit) }.fold(
+                onSuccess = { w -> _data.update { it.copy(weather = w.copy(place = cfg.placeName), weatherError = null) } },
+                onFailure = { e -> _data.update { it.copy(weatherError = e.message ?: "Couldn't get the weather") } },
+            )
+        } else {
+            _data.update { it.copy(weather = WeatherClient.fromHomeAssistant(it.haStates), weatherError = null) }
+        }
+    }
+
+    /** Finds a town by name and saves it as the weather location; returns a message to show. */
+    suspend fun setWeatherPlace(query: String): String {
+        if (query.isBlank()) {
+            store.update { s -> s.copy(weather = s.weather.copy(placeName = "", latitude = null, longitude = null)) }
+            return "Using Home Assistant's weather"
+        }
+        return runCatching { weatherClient.findPlace(query) }.fold(
+            onSuccess = { place ->
+                if (place == null) "Couldn't find “${query.trim()}”. Try a nearby city."
+                else {
+                    store.update { s ->
+                        s.copy(weather = s.weather.copy(placeName = place.name, latitude = place.latitude, longitude = place.longitude))
+                    }
+                    "Weather set to ${place.name}"
+                }
+            },
+            onFailure = { "Couldn't look that up (${it.message})" },
+        )
+    }
+
+    /** Next hours and days, from the same source as the current weather. */
+    suspend fun loadForecast(): Result<Forecast> = runCatching {
+        val s = currentSettings()
+        val lat = s.weather.latitude
+        val lon = s.weather.longitude
+        if (lat != null && lon != null) {
+            weatherClient.forecast(lat, lon, s.weather.unit)
+        } else {
+            val entity = WeatherClient.haWeatherEntity(_data.value.haStates)
+                ?: error("Set your town in Settings → Weather to see a forecast.")
+            coroutineScope {
+                val hourly = async { runCatching { ha.forecast(s.homeAssistant, entity.entityId, "hourly") }.getOrDefault(emptyList()) }
+                val daily = async { ha.forecast(s.homeAssistant, entity.entityId, "daily") }
+                WeatherClient.forecastFromHomeAssistant(hourly.await(), daily.await())
+            }
+        }
+    }
+
+    // ---------- Screensaver ----------
+
+    private var lastActivity = SystemClock.elapsedRealtime()
+    private val _ambient = MutableStateFlow(false)
+    /** True while the screensaver covers the home screen. */
+    val ambient: StateFlow<Boolean> = _ambient.asStateFlow()
+
+    fun noteActivity() { lastActivity = SystemClock.elapsedRealtime() }
+    fun idleMillis(): Long = SystemClock.elapsedRealtime() - lastActivity
+    fun startAmbient() { _ambient.value = true }
+    fun stopAmbient() { _ambient.value = false; noteActivity() }
+
+    // ---------- Home Assistant controls ----------
+
+    private fun controlThenRefresh(block: suspend (HomeAssistantConfig) -> Unit) {
+        viewModelScope.launch {
+            val cfg = currentSettings().homeAssistant
+            runCatching { block(cfg) }.onFailure { e -> _data.update { it.copy(haError = e.message) } }
+            delay(500)
+            refreshHomeAssistant()
+        }
+    }
+
+    fun setBrightness(entityId: String, percent: Int) = controlThenRefresh { ha.setBrightness(it, entityId, percent) }
+    fun setTemperature(entityId: String, temperature: Double) = controlThenRefresh { ha.setTemperature(it, entityId, temperature) }
+    fun setHvacMode(entityId: String, mode: String) = controlThenRefresh { ha.setHvacMode(it, entityId, mode) }
+
+    // Movie mode: a scene when playback starts from the home screen, another when you come back.
+    private var playRequested = false
+    private var playbackActive = false
+
+    fun onPlaybackRequested() {
+        playRequested = true
+        viewModelScope.launch {
+            val cfg = currentSettings().homeAssistant
+            if (cfg.isConfigured && cfg.playScene.isNotBlank()) {
+                runCatching { ha.runScene(cfg, cfg.playScene) }.onFailure { e -> _data.update { it.copy(haError = e.message) } }
+            }
+        }
+    }
+
+    /** The player app took over the screen. */
+    fun onLauncherPaused() {
+        if (playRequested) playbackActive = true
+        playRequested = false
+    }
+
+    fun onLauncherResumed() {
+        noteActivity()
+        if (!playbackActive) return
+        playbackActive = false
+        viewModelScope.launch {
+            val cfg = currentSettings().homeAssistant
+            if (cfg.isConfigured && cfg.homeScene.isNotBlank()) {
+                runCatching { ha.runScene(cfg, cfg.homeScene) }.onFailure { e -> _data.update { it.copy(haError = e.message) } }
+            }
+        }
+    }
+
+    /** Scenes and scripts, for the movie-mode pickers. */
+    suspend fun loadScenes(): Result<List<HaEntity>> = runCatching {
+        ha.states(currentSettings().homeAssistant)
+            .filter { it.domain in HaEntity.SceneDomains }
+            .sortedWith(compareBy({ it.domain }, { it.name.lowercase() }))
+    }
+
+    // ---------- Updates ----------
+
+    private val updater = Updater(app.http, BuildConfig.UPDATE_REPO)
+    private val _update = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val update: StateFlow<UpdateState> = _update.asStateFlow()
+    private var lastUpdateCheck = 0L
+
+    fun checkForUpdate(manual: Boolean = false) {
+        val busy = _update.value is UpdateState.Downloading || _update.value is UpdateState.Installing
+        if (busy) return
+        lastUpdateCheck = SystemClock.elapsedRealtime()
+        viewModelScope.launch {
+            if (manual) _update.value = UpdateState.Checking
+            _update.value = runCatching { updater.latest() }.fold(
+                onSuccess = { r ->
+                    if (r != null && r.versionCode > BuildConfig.VERSION_CODE) UpdateState.Available(r)
+                    else UpdateState.UpToDate(System.currentTimeMillis())
+                },
+                onFailure = { if (manual) UpdateState.Failed("Couldn't check for updates (${it.message})") else UpdateState.Idle },
+            )
+        }
+    }
+
+    fun installUpdate(context: Context) {
+        val release = (_update.value as? UpdateState.Available)?.release
+            ?: (_update.value as? UpdateState.Failed)?.release ?: return
+        viewModelScope.launch {
+            _update.value = UpdateState.Downloading(release, 0)
+            runCatching {
+                val apk = updater.download(app, release) { pct -> _update.value = UpdateState.Downloading(release, pct) }
+                _update.value = UpdateState.Installing(release)
+                Updater.install(context, apk)
+            }.onFailure { e -> _update.value = UpdateState.Failed(e.message ?: "Update failed", release) }
+        }
+    }
+
     // ---------- Phone setup ----------
 
     fun phoneSetupPrefill(): Map<String, String> {
@@ -326,6 +516,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "jf_server" to s.jellyfin.serverUrl,
             "jf_user" to s.jellyfin.userName,
             "ha_url" to s.homeAssistant.url,
+            "weather_place" to s.weather.placeName,
         )
     }
 
@@ -351,6 +542,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 ?: "Home Assistant: connected ✓ Choose which devices to show on the TV."
         } else if (haUrl.isNotEmpty()) {
             messages += "Home Assistant: add a long-lived access token to connect."
+        }
+        val place = form["weather_place"]?.trim()
+        if (place != null && place != currentSettings().weather.placeName) {
+            messages += "Weather: " + setWeatherPlace(place)
         }
         if (messages.isEmpty()) messages += "Nothing to save."
         return messages

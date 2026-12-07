@@ -8,6 +8,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,7 +19,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,7 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -54,9 +60,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -64,6 +72,7 @@ import coil.compose.AsyncImage
 import com.tvhomescreen.HomeData
 import com.tvhomescreen.data.AppInfo
 import com.tvhomescreen.data.AppRepository
+import com.tvhomescreen.data.LabelMode
 import com.tvhomescreen.data.LauncherSettings
 import com.tvhomescreen.data.LayoutStyle
 import com.tvhomescreen.data.SectionType
@@ -73,15 +82,16 @@ import com.tvhomescreen.ui.theme.Background
 import com.tvhomescreen.ui.theme.TextPrimary
 import com.tvhomescreen.ui.theme.TextSecondary
 import com.tvhomescreen.ui.theme.brush
+import com.tvhomescreen.weather.Weather
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Date
 
-private val EdgePadding = 48.dp
-private val TileGap = 22.dp
-private val MediaCardWidth = 248.dp
+internal val EdgePadding = 48.dp
+internal val TileGap = 22.dp
+internal val MediaCardWidth = 248.dp
 
 /** Everything the home screen can ask its host to do. */
 interface HomeActions {
@@ -93,9 +103,26 @@ interface HomeActions {
     fun moveFavorite(pkg: String, delta: Int)
     fun openSettings()
     fun openAllApps(pickFavorites: Boolean)
+    /** Brightness, temperature or mode for a light or thermostat. */
+    fun controlEntity(entity: HaEntity) {}
+    fun openForecast() {}
+    val updateAvailable: Boolean get() = false
 }
 
-private sealed interface HomeRow {
+/** OK on a tile: thermostats open their controls, everything else toggles. */
+internal fun HomeActions.tapEntity(e: HaEntity) {
+    when {
+        e.domain == "climate" -> controlEntity(e)
+        e.isActionable -> activateEntity(e)
+    }
+}
+
+/** Holding OK on a dimmable light or thermostat opens its controls. */
+internal fun HomeActions.holdEntity(e: HaEntity) {
+    if (e.hasControls) controlEntity(e)
+}
+
+internal sealed interface HomeRow {
     val key: String
     data class Favorites(val apps: List<AppInfo>) : HomeRow { override val key = "favorites" }
     data class Media(val type: SectionType, val items: List<MediaItem>, val play: Boolean) : HomeRow { override val key = type.name }
@@ -114,6 +141,15 @@ fun HomeScreen(
     resetEvents: Flow<Unit>,
     actions: HomeActions,
 ) {
+    when (settings.layout) {
+        LayoutStyle.DOCK -> return DockHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
+        LayoutStyle.SIDEBAR -> return SidebarHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
+        LayoutStyle.TILES -> return TilesHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
+        LayoutStyle.SPOTLIGHT -> return SpotlightHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
+        LayoutStyle.EDITORIAL -> return EditorialHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
+        LayoutStyle.GUIDE -> return GuideHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
+        else -> Unit
+    }
     val listState = rememberLazyListState()
     val firstFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -151,14 +187,14 @@ fun HomeScreen(
             backdrop = heroItem?.backdrop
         }
 
-        HomeBackground(settings, backdrop)
+        HomeBackground(settings, backdrop, data.weather)
 
         val atTop = focusedRow == 0
         val heroHeight by animateDpAsState(
             targetValue = when (settings.layout) {
                 LayoutStyle.SHELF -> if (atTop) screenH * 0.47f else screenH * 0.24f
-                LayoutStyle.CINEMATIC -> screenH * 0.46f
                 LayoutStyle.MINIMAL -> screenH * 0.36f
+                else -> screenH * 0.46f
             },
             animationSpec = tween(350),
             label = "hero",
@@ -181,6 +217,8 @@ fun HomeScreen(
                     onAllApps = { actions.openAllApps(false) },
                     onSettings = actions::openSettings,
                     modifier = Modifier.align(Alignment.TopEnd),
+                    weather = data.weather?.takeIf { settings.weather.show },
+                    actions = actions,
                 )
             }
 
@@ -257,15 +295,16 @@ fun HomeScreen(
     }
 }
 
-private fun buildRows(
+internal fun buildRows(
     settings: LauncherSettings,
     data: HomeData,
     favorites: List<AppInfo>,
     gridColumns: Int,
+    include: (SectionType) -> Boolean = { true },
 ): List<HomeRow> {
     val rows = mutableListOf<HomeRow>()
     val jfSignedIn = settings.jellyfin.isSignedIn
-    for (section in settings.orderedSections.filter { it.enabled }) {
+    for (section in settings.orderedSections.filter { it.enabled && include(it.type) }) {
         when (section.type) {
             SectionType.FAVORITES -> rows += HomeRow.Favorites(favorites)
             SectionType.CONTINUE_WATCHING -> {
@@ -295,9 +334,10 @@ private fun buildRows(
 }
 
 @Composable
-private fun HomeBackground(settings: LauncherSettings, backdrop: String?) {
-    Box(Modifier.fillMaxSize().background(settings.wallpaper.brush())) {
-        if (settings.mediaBackdrops && settings.layout != LayoutStyle.MINIMAL) {
+internal fun HomeBackground(settings: LauncherSettings, backdrop: String?, weather: Weather? = null) {
+    val sky = weather?.takeIf { settings.weather.background }
+    Box(Modifier.fillMaxSize().background(sky?.skyBrush() ?: settings.wallpaper.brush())) {
+        if (settings.mediaBackdrops && settings.layout != LayoutStyle.MINIMAL && settings.layout != LayoutStyle.TILES) {
             Crossfade(targetState = backdrop, animationSpec = tween(700), label = "backdrop") { url ->
                 if (url != null) {
                     AsyncImage(
@@ -342,11 +382,12 @@ private fun HomeBackground(settings: LauncherSettings, backdrop: String?) {
                 )
             )
         }
+        if (sky != null) WeatherEffects(sky)
     }
 }
 
 @Composable
-private fun Hero(item: MediaItem?, label: String?, expanded: Boolean, modifier: Modifier = Modifier) {
+internal fun Hero(item: MediaItem?, label: String?, expanded: Boolean, modifier: Modifier = Modifier) {
     Crossfade(targetState = item, animationSpec = tween(400), label = "hero", modifier = modifier) { current ->
         Column(
             Modifier
@@ -399,7 +440,7 @@ private fun Hero(item: MediaItem?, label: String?, expanded: Boolean, modifier: 
 }
 
 @Composable
-private fun rememberNow(): Long {
+internal fun rememberNow(): Long {
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
@@ -409,7 +450,7 @@ private fun rememberNow(): Long {
     return now
 }
 
-private fun greetingFor(now: Long): String {
+internal fun greetingFor(now: Long): String {
     val hour = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY)
     return when (hour) {
         in 5..11 -> "Good morning"
@@ -420,7 +461,7 @@ private fun greetingFor(now: Long): String {
 }
 
 @Composable
-private fun Greeting() {
+internal fun Greeting() {
     val now = rememberNow()
     Text(greetingFor(now), style = MaterialTheme.typography.displaySmall, color = TextPrimary)
     Text(
@@ -432,7 +473,7 @@ private fun Greeting() {
 }
 
 @Composable
-private fun MinimalHeader(showClock: Boolean, modifier: Modifier = Modifier) {
+internal fun MinimalHeader(showClock: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val now = rememberNow()
     Column(modifier.padding(start = EdgePadding, bottom = 24.dp)) {
@@ -452,49 +493,100 @@ private fun MinimalHeader(showClock: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TopBar(showClock: Boolean, onAllApps: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TopBar(
+    showClock: Boolean,
+    onAllApps: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    weather: Weather? = null,
+    actions: HomeActions? = null,
+) {
     val context = LocalContext.current
     val now = rememberNow()
     Row(
         modifier.padding(top = 24.dp, end = EdgePadding),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (showClock) {
-            Text(
-                DateFormat.getTimeFormat(context).format(Date(now)),
-                style = MaterialTheme.typography.titleLarge,
-                color = TextPrimary,
-                modifier = Modifier.padding(end = 10.dp),
-            )
+        if (showClock || weather != null) {
+            // Weather and time share one glass pill, split by a thin divider.
+            // With weather showing it can be selected to open the forecast.
+            Surface(
+                onClick = { actions?.openForecast() },
+                enabled = weather != null && actions != null,
+                modifier = Modifier.height(BarHeight),
+                shape = ClickableSurfaceDefaults.shape(CircleShape),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = GlassFill,
+                    contentColor = Color.White,
+                    focusedContainerColor = Color.White,
+                    focusedContentColor = Color.Black,
+                    disabledContainerColor = GlassFill,
+                    disabledContentColor = Color.White,
+                ),
+                border = ClickableSurfaceDefaults.border(
+                    border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, GlassEdge), shape = CircleShape),
+                    focusedBorder = androidx.tv.material3.Border.None,
+                    disabledBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, GlassEdge), shape = CircleShape),
+                ),
+            ) {
+                Row(Modifier.fillMaxHeight().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (weather != null) WeatherChip(weather)
+                    if (weather != null && showClock) {
+                        Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(18.dp).background(LocalContentColor.current.copy(alpha = 0.25f)))
+                    }
+                    if (showClock) {
+                        Text(DateFormat.getTimeFormat(context).format(Date(now)), style = BarText)
+                    }
+                }
+            }
         }
         BarButton(Icons.Default.Apps, "All apps", onAllApps)
-        BarButton(Icons.Default.Settings, "Settings", onSettings)
+        BarButton(Icons.Default.Settings, if (actions?.updateAvailable == true) "Settings, update available" else "Settings", onSettings, badge = actions?.updateAvailable == true)
     }
 }
 
+private val BarHeight = 44.dp
+private val GlassFill = Color.Black.copy(alpha = 0.30f)
+private val GlassEdge = Color.White.copy(alpha = 0.14f)
+internal val BarText = androidx.compose.ui.text.TextStyle(
+    fontSize = 18.sp,
+    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+    fontFeatureSettings = "tnum",
+)
+
+/** Round glass button that turns solid white when highlighted. */
 @Composable
-private fun BarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
+internal fun BarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit, badge: Boolean = false) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(40.dp),
-        shape = ClickableSurfaceDefaults.shape(androidx.compose.foundation.shape.CircleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
+        modifier = Modifier.size(BarHeight),
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.10f),
+            containerColor = GlassFill,
             contentColor = Color.White,
             focusedContainerColor = Color.White,
             focusedContentColor = Color.Black,
         ),
+        border = ClickableSurfaceDefaults.border(
+            border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, GlassEdge), shape = CircleShape),
+            focusedBorder = androidx.tv.material3.Border.None,
+        ),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = description, modifier = Modifier.size(22.dp))
+            if (badge) {
+                // Small dot: an update is waiting in Settings › About.
+                Box(Modifier.align(Alignment.TopEnd).offset(x = (-7).dp, y = 7.dp).size(10.dp).clip(CircleShape).background(Color(0xFF4CD964)))
+            }
         }
     }
 }
 
 @Composable
-private fun RowTitle(title: String, message: String? = null) {
+internal fun RowTitle(title: String, message: String? = null) {
     Column(Modifier.padding(start = EdgePadding, end = EdgePadding, top = 14.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = TextSecondary)
         if (message != null) {
@@ -504,11 +596,11 @@ private fun RowTitle(title: String, message: String? = null) {
     }
 }
 
-private fun Modifier.maybeFocus(requester: FocusRequester?, apply: Boolean): Modifier =
+internal fun Modifier.maybeFocus(requester: FocusRequester?, apply: Boolean): Modifier =
     if (requester != null && apply) this.focusRequester(requester) else this
 
 @Composable
-private fun FavoritesRow(
+internal fun FavoritesRow(
     apps: List<AppInfo>,
     settings: LauncherSettings,
     repo: AppRepository,
@@ -517,12 +609,15 @@ private fun FavoritesRow(
     actions: HomeActions,
     onMovingDone: () -> Unit,
     onFocused: () -> Unit,
+    width: Dp = settings.tileSize.widthDp.dp,
+    labels: LabelMode = settings.labels,
+    horizontalPadding: Dp = EdgePadding,
+    verticalPadding: Dp = 14.dp,
 ) {
-    val width = settings.tileSize.widthDp.dp
     val rowState = rememberLazyListState()
     LazyRow(
         state = rowState,
-        contentPadding = PaddingValues(horizontal = EdgePadding, vertical = 14.dp),
+        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = verticalPadding),
         horizontalArrangement = Arrangement.spacedBy(TileGap),
     ) {
         itemsIndexed(apps, key = { _, a -> a.packageName }) { index, app ->
@@ -531,24 +626,14 @@ private fun FavoritesRow(
                 app = app,
                 repo = repo,
                 width = width,
-                labels = settings.labels,
+                labels = labels,
                 moving = moving,
                 onClick = { if (!moving) actions.launchApp(app) },
                 onLongClick = { if (!moving) actions.showAppMenu(app) },
                 onFocused = onFocused,
                 modifier = Modifier
                     .maybeFocus(firstFocus, index == 0)
-                    .onPreviewKeyEvent { ev ->
-                        if (!moving) return@onPreviewKeyEvent false
-                        when (ev.key) {
-                            Key.DirectionLeft -> if (ev.type == KeyEventType.KeyDown) actions.moveFavorite(app.packageName, -1)
-                            Key.DirectionRight -> if (ev.type == KeyEventType.KeyDown) actions.moveFavorite(app.packageName, 1)
-                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back, Key.Escape ->
-                                if (ev.type == KeyEventType.KeyUp) onMovingDone()
-                            else -> Unit
-                        }
-                        true
-                    },
+                    .moveKeys(moving, app.packageName, actions, onMovingDone),
             )
         }
         item(key = "add") {
@@ -571,7 +656,13 @@ private fun FavoritesRow(
 }
 
 @Composable
-private fun MediaRow(row: HomeRow.Media, firstFocus: FocusRequester?, actions: HomeActions, onFocused: (MediaItem) -> Unit) {
+internal fun MediaRow(
+    row: HomeRow.Media,
+    firstFocus: FocusRequester?,
+    actions: HomeActions,
+    cardWidth: Dp = MediaCardWidth,
+    onFocused: (MediaItem) -> Unit,
+) {
     Column {
         RowTitle(row.type.title)
         LazyRow(
@@ -581,7 +672,7 @@ private fun MediaRow(row: HomeRow.Media, firstFocus: FocusRequester?, actions: H
             itemsIndexed(row.items, key = { _, m -> m.id }) { index, item ->
                 MediaCard(
                     item = item,
-                    width = MediaCardWidth,
+                    width = cardWidth,
                     onClick = { actions.openMedia(item, row.play) },
                     onLongClick = { actions.showMediaMenu(item) },
                     onFocused = { onFocused(item) },
@@ -593,7 +684,7 @@ private fun MediaRow(row: HomeRow.Media, firstFocus: FocusRequester?, actions: H
 }
 
 @Composable
-private fun HomeAssistantRow(entities: List<HaEntity>, firstFocus: FocusRequester?, actions: HomeActions, onFocused: () -> Unit) {
+internal fun HomeAssistantRow(entities: List<HaEntity>, firstFocus: FocusRequester?, actions: HomeActions, onFocused: () -> Unit) {
     Column {
         RowTitle(SectionType.HOME_ASSISTANT.title)
         LazyRow(
@@ -603,7 +694,8 @@ private fun HomeAssistantRow(entities: List<HaEntity>, firstFocus: FocusRequeste
             itemsIndexed(entities, key = { _, e -> e.entityId }) { index, entity ->
                 HaTile(
                     entity = entity,
-                    onClick = { if (entity.isActionable) actions.activateEntity(entity) },
+                    onClick = { actions.tapEntity(entity) },
+                    onLongClick = { actions.holdEntity(entity) },
                     onFocused = onFocused,
                     modifier = Modifier.maybeFocus(firstFocus, index == 0),
                 )
@@ -613,7 +705,7 @@ private fun HomeAssistantRow(entities: List<HaEntity>, firstFocus: FocusRequeste
 }
 
 @Composable
-private fun AppGridRow(
+internal fun AppGridRow(
     row: HomeRow.AppGrid,
     settings: LauncherSettings,
     repo: AppRepository,
@@ -643,3 +735,45 @@ private fun AppGridRow(
     }
 }
 
+
+/** While an app is being moved, Left/Right reorder it and OK/Back finish. */
+internal fun Modifier.moveKeys(moving: Boolean, pkg: String, actions: HomeActions, onDone: () -> Unit): Modifier =
+    onPreviewKeyEvent { ev ->
+        if (!moving) return@onPreviewKeyEvent false
+        when (ev.key) {
+            Key.DirectionLeft -> if (ev.type == KeyEventType.KeyDown) actions.moveFavorite(pkg, -1)
+            Key.DirectionRight -> if (ev.type == KeyEventType.KeyDown) actions.moveFavorite(pkg, 1)
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back, Key.Escape ->
+                if (ev.type == KeyEventType.KeyUp) onDone()
+            else -> Unit
+        }
+        true
+    }
+
+/** Renders a list of home rows; shared by the layouts that use a vertical list of rows. */
+internal fun LazyListScope.homeRows(
+    rows: List<HomeRow>,
+    settings: LauncherSettings,
+    repo: AppRepository,
+    movingPackage: String?,
+    onMovingDone: () -> Unit,
+    actions: HomeActions,
+    firstFocus: FocusRequester?,
+    cardWidth: Dp = MediaCardWidth,
+    onRowFocused: (index: Int, media: MediaItem?, section: SectionType?) -> Unit,
+) {
+    itemsIndexed(rows, key = { _, r -> r.key }) { index, row ->
+        val requester = if (index == 0) firstFocus else null
+        when (row) {
+            is HomeRow.Favorites -> FavoritesRow(
+                apps = row.apps, settings = settings, repo = repo, movingPackage = movingPackage,
+                firstFocus = requester, actions = actions, onMovingDone = onMovingDone,
+                onFocused = { onRowFocused(index, null, null) },
+            )
+            is HomeRow.Media -> MediaRow(row, requester, actions, cardWidth) { onRowFocused(index, it, row.type) }
+            is HomeRow.Message -> RowTitle(row.type.title, row.text)
+            is HomeRow.Home -> HomeAssistantRow(row.entities, requester, actions) { onRowFocused(index, null, null) }
+            is HomeRow.AppGrid -> AppGridRow(row, settings, repo, requester, actions) { onRowFocused(index, null, null) }
+        }
+    }
+}

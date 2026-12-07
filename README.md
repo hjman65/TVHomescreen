@@ -15,10 +15,14 @@ A clean, ad-free home screen for Android TV / Google TV. Your apps come first, y
 - **Jellyfin rows.** Continue watching, Next up and Recently added.
   - In **Wholphin**, selecting an item jumps straight into playback (resuming where you left off). Hold OK to open the details page instead. Recently added opens details by default.
   - Sign in with **Quick Connect** (approve the TV from your phone) or with a username and password.
-- **Home Assistant row.** Pick the lights, switches, scenes, scripts, covers, locks, media players and sensors to show. Select a tile to toggle or run it. States refresh every 15 seconds while the home screen is visible.
+- **Home Assistant row.** Pick the lights, switches, scenes, scripts, covers, locks, media players and sensors to show. Select a tile to toggle or run it. Hold OK on a dimmable light to set its brightness, and select a thermostat to change its target temperature and mode. States refresh every 15 seconds while the home screen is visible.
+- **Movie mode.** Choose a Home Assistant scene or script to run when you play something from the home screen (dim the lights), and another for when you come back.
+- **Weather.** The temperature sits in the top bar next to the clock, and the background follows the real sky: sun, clouds, fog, rain, snow and storms, by day and night. Select it for the next hours and days. It uses Open-Meteo for your town (no account needed) or your Home Assistant weather entity.
+- **Screensaver.** After a few idle minutes the home screen fades to a big clock over the weather and slowly drifting artwork from Jellyfin. Any button brings you back. It can also be the TV's system screensaver (Settings → Screensaver), though Google TV may hide that option.
+- **Updates from GitHub.** The app checks the repo's latest release twice a day. When there is one, a dot appears on the Settings button and Settings → About installs it.
 - **Set up from your phone.** Settings shows a QR code. Scan it and type server addresses, passwords and the Home Assistant token on your phone instead of with the remote. This mini web page only works on your local network, only while that settings page is open, and only with the one-time key in the QR code.
 - **Choose your rows.** Turn each row on or off and put them in any order.
-- **No ads, no tracking, no accounts.** The app only talks to your own Jellyfin and Home Assistant servers.
+- **No ads, no tracking, no accounts.** The app only talks to your own Jellyfin and Home Assistant servers, Open-Meteo for the weather and GitHub for updates.
 
 | Shelf, scrolled | Cinematic | Minimal |
 |---|---|---|
@@ -34,7 +38,7 @@ A clean, ad-free home screen for Android TV / Google TV. Your apps come first, y
 
 1. Get the APK:
    - Build it yourself (see below), or
-   - download `tv-homescreen-apk` from the latest run on the repo's **Actions** tab.
+   - download `tv-homescreen.apk` from the repo's latest **Release** (or from the latest run on the **Actions** tab).
 2. Copy it to the TV and install it. Either:
    - run `adb install app-release.apk` over network ADB, or
    - use a sideloading app such as *Downloader* or *Send Files to TV*.
@@ -80,7 +84,20 @@ You need JDK 17 and the Android SDK (platform 35).
 ./gradlew recordRoborazziDebug   # re-render the screenshots into app/build/outputs/roborazzi/
 ```
 
-The release build is signed with the debug key so it can be sideloaded as-is. Use your own signing config if you ever distribute it.
+### Signing and updates
+
+Android only installs an update signed with the same key as the installed app, so every build (local and on GitHub) must use one key.
+
+- **Locally**, put a `keystore.properties` next to `settings.gradle.kts` (it is git-ignored):
+  ```properties
+  storeFile=/path/to/tvhomescreen-release.jks
+  storePassword=…
+  keyAlias=tvhomescreen
+  keyPassword=…
+  ```
+- **On GitHub**, add these repository secrets (Settings → Secrets and variables → Actions): `SIGNING_KEYSTORE_BASE64` (`base64 -w0 tvhomescreen-release.jks`), `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS` and `SIGNING_KEY_PASSWORD`.
+
+With the secrets in place, each push to `main` builds a signed APK and publishes it as release `v0.2.<build>`, which is what installed copies update to. Without a key, builds fall back to the debug key and nothing is released. The update check reads public releases, so the repo needs to be public for it to work. Keep the keystore safe: if it is lost, the app has to be uninstalled once before builds with a new key will install.
 
 ## Project layout
 
@@ -92,7 +109,10 @@ app/src/main/java/com/tvhomescreen/
   jellyfin/                REST client, item → card mapping, Wholphin hand-off
   homeassistant/           REST client and entity actions
   setup/                   Phone setup web form and QR code
-  ui/home/                 Home screen (3 layouts), tiles, long-press menus
+  weather/                 Open-Meteo and Home Assistant weather, forecast
+  ambient/                 Screensaver (in the launcher and as a DreamService)
+  update/                  GitHub release check, download and install
+  ui/home/                 Home screen layouts, tiles, menus, weather effects, forecast and device panels
   ui/settings/             Slide-over settings panel
   ui/apps/                 All apps / favorites picker
 ```
@@ -100,6 +120,5 @@ app/src/main/java/com/tvhomescreen/
 ## Ideas for later
 
 - Taking over the Home button on Google TV without ADB, through an accessibility service (the way Projectivy does it).
-- Weather in the top bar.
 - Per-library Jellyfin rows (for example "Movies" and "Shows" separately).
 - Custom wallpapers from a photo URL or USB.

@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -33,6 +35,8 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.WbSunny
+import com.tvhomescreen.data.TempUnit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +66,10 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.tvhomescreen.BuildConfig
+import com.tvhomescreen.data.AmbientConfig
+import com.tvhomescreen.update.UpdateState
+import com.tvhomescreen.update.Updater
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tvhomescreen.HomeData
 import com.tvhomescreen.LauncherViewModel
 import com.tvhomescreen.QuickConnectUi
@@ -91,6 +99,10 @@ private enum class Page(val title: String) {
     ROWS("Home rows"),
     JELLYFIN("Jellyfin"),
     HOME_ASSISTANT("Home Assistant"),
+    WEATHER("Weather"),
+    SCREENSAVER("Screensaver"),
+    HA_PLAY_SCENE("When a movie starts"),
+    HA_HOME_SCENE("When you come back"),
     HA_ENTITIES("Choose devices"),
     PHONE_SETUP("Set up from your phone"),
     APPS("Apps"),
@@ -142,13 +154,17 @@ fun SettingsPanel(
                     contentPadding = PaddingValues(bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    val ctx = PageContext(vm, settings, data, first, ::push, onPickFavorites)
+                    val ctx = PageContext(vm, settings, data, first, ::push, onPickFavorites, onClose)
                     when (page) {
                         Page.MAIN -> mainPage(ctx)
                         Page.APPEARANCE -> appearancePage(ctx)
                         Page.ROWS -> rowsPage(ctx)
                         Page.JELLYFIN -> item { JellyfinPage(ctx) }
                         Page.HOME_ASSISTANT -> item { HomeAssistantPage(ctx) }
+                        Page.WEATHER -> item { WeatherPage(ctx) }
+                        Page.SCREENSAVER -> item { ScreensaverPage(ctx) }
+                        Page.HA_PLAY_SCENE -> item { ScenePickerPage(ctx, play = true) }
+                        Page.HA_HOME_SCENE -> item { ScenePickerPage(ctx, play = false) }
                         Page.HA_ENTITIES -> item { EntityPickerPage(ctx) }
                         Page.PHONE_SETUP -> item { PhoneSetupPage(ctx) }
                         Page.APPS -> appsPage(ctx)
@@ -168,6 +184,7 @@ private class PageContext(
     val first: FocusRequester,
     val push: (Page) -> Unit,
     val pickFavorites: () -> Unit,
+    val close: () -> Unit,
 ) {
     fun update(transform: (LauncherSettings) -> LauncherSettings) = vm.updateSettings(transform)
 }
@@ -200,6 +217,22 @@ private fun LazyListScope.mainPage(ctx: PageContext) {
             icon = Icons.Default.Home, trailing = Trailing.Chevron)
     }
     item {
+        val w = ctx.data.weather
+        MenuRow("Weather", { ctx.push(Page.WEATHER) },
+            subtitle = when {
+                !s.weather.show && !s.weather.background -> "Off"
+                w != null -> listOfNotNull(w.temperature?.let { "$it°" }, w.description, s.weather.placeName.takeIf { it.isNotBlank() }).joinToString(" · ")
+                s.weather.hasPlace -> s.weather.placeName
+                else -> "Set your town"
+            },
+            icon = Icons.Default.WbSunny, trailing = Trailing.Chevron)
+    }
+    item {
+        MenuRow("Screensaver", { ctx.push(Page.SCREENSAVER) },
+            subtitle = if (s.ambient.idleMinutes == 0) "Off" else "After ${s.ambient.idleMinutes} minutes idle",
+            icon = Icons.Default.Bedtime, trailing = Trailing.Chevron)
+    }
+    item {
         MenuRow("Set up from your phone", { ctx.push(Page.PHONE_SETUP) },
             subtitle = "Type server addresses, passwords and tokens on your phone",
             icon = Icons.Default.QrCode, trailing = Trailing.Chevron)
@@ -216,7 +249,9 @@ private fun LazyListScope.mainPage(ctx: PageContext) {
         }, subtitle = "Network, display, remotes and accounts", icon = Icons.Default.Settings)
     }
     item {
-        MenuRow("About", { ctx.push(Page.ABOUT) }, icon = Icons.Default.Info, trailing = Trailing.Chevron)
+        val update by ctx.vm.update.collectAsStateWithLifecycle()
+        MenuRow("About", { ctx.push(Page.ABOUT) }, icon = Icons.Default.Info, trailing = Trailing.Chevron,
+            subtitle = (update as? UpdateState.Available)?.let { "Update available: ${it.release.versionName}" })
     }
 }
 
@@ -448,7 +483,7 @@ private fun HomeAssistantPage(ctx: PageContext) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        HintText("Show lights, switches and scenes on your home screen. Select a tile to toggle it.")
+        HintText("Show lights, switches and scenes on your home screen. Select a tile to toggle it; hold OK on a light to dim it. Select a thermostat to set it.")
         MenuRow(
             "Address",
             {
@@ -481,6 +516,12 @@ private fun HomeAssistantPage(ctx: PageContext) {
                 subtitle = "${ha.entities.size} selected",
                 trailing = Trailing.Chevron,
             )
+            SectionLabel("Movie mode")
+            HintText("Run a scene when you play something from the home screen, and another when you come back.")
+            MenuRow("When a movie starts", { ctx.push(Page.HA_PLAY_SCENE) },
+                trailing = Trailing.Value(sceneName(ctx, ha.playScene)))
+            MenuRow("When you come back", { ctx.push(Page.HA_HOME_SCENE) },
+                trailing = Trailing.Value(sceneName(ctx, ha.homeScene)))
             MenuRow("Disconnect", {
                 ctx.update { it.copy(homeAssistant = it.homeAssistant.copy(token = "")) }
                 status = "Disconnected"
@@ -531,6 +572,55 @@ private fun EntityRow(ctx: PageContext, e: HaEntity, checked: Boolean, isFirst: 
         subtitle = "${e.entityId} · ${e.displayState}",
         trailing = Trailing.Check(checked),
     )
+}
+
+// ---------------- Weather ----------------
+
+@Composable
+private fun WeatherPage(ctx: PageContext) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cfg = ctx.settings.weather
+    val haWeather = ctx.data.haStates.keys.any { it.startsWith("weather.") }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        MenuRow("Show weather", { ctx.update { it.copy(weather = it.weather.copy(show = !it.weather.show)) } },
+            Modifier.focusRequester(ctx.first),
+            subtitle = "Temperature and conditions next to the clock",
+            trailing = Trailing.Toggle(cfg.show))
+        MenuRow("Weather background", { ctx.update { it.copy(weather = it.weather.copy(background = !it.weather.background)) } },
+            subtitle = "The sky follows the weather outside: rain, snow, clouds, fog, storms, sun and stars",
+            trailing = Trailing.Toggle(cfg.background))
+
+        SectionLabel("Location")
+        MenuRow(
+            "Town or city",
+            {
+                promptText(context, "Town or city for the weather", cfg.placeName, "Portland") { query ->
+                    status = "Looking up…"
+                    scope.launch { status = ctx.vm.setWeatherPlace(query) }
+                }
+            },
+            subtitle = when {
+                cfg.hasPlace -> "Leave it empty to use Home Assistant's weather instead"
+                haWeather -> "Not set, so the weather comes from Home Assistant"
+                else -> "Needed unless Home Assistant has a weather entity"
+            },
+            trailing = Trailing.Value(cfg.placeName.ifBlank { if (haWeather) "Home Assistant" else "Not set" }),
+        )
+        MenuRow("Set up from your phone", { ctx.push(Page.PHONE_SETUP) }, trailing = Trailing.Chevron)
+
+        SectionLabel("Units")
+        TempUnit.entries.forEach { u ->
+            MenuRow(u.title, { ctx.update { it.copy(weather = it.weather.copy(unit = u)) } },
+                subtitle = if (u == TempUnit.AUTO) "From the TV's region" else null,
+                trailing = Trailing.Radio(cfg.unit == u))
+        }
+        if (!cfg.hasPlace && haWeather) HintText("Home Assistant's weather uses the units set in Home Assistant.")
+        (status ?: ctx.data.weatherError)?.let { HintText(it) }
+        HintText("Weather by Open-Meteo.com when a town is set.")
+    }
 }
 
 // ---------------- Phone setup ----------------
@@ -589,13 +679,120 @@ private fun LazyListScope.appsPage(ctx: PageContext) {
     }
 }
 
+// ---------------- Screensaver ----------------
+
+@Composable
+private fun ScreensaverPage(ctx: PageContext) {
+    val context = LocalContext.current
+    val cfg = ctx.settings.ambient
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        HintText("A large clock over the weather and slowly drifting movie artwork. It appears on the home screen when the remote has been idle; any button brings you back.")
+        SectionLabel("Start after")
+        AmbientConfig.IdleChoices.forEachIndexed { i, m ->
+            MenuRow(
+                if (m == 0) "Never" else "$m minutes",
+                { ctx.update { it.copy(ambient = it.ambient.copy(idleMinutes = m)) } },
+                Modifier.first(ctx, i == 0),
+                trailing = Trailing.Radio(cfg.idleMinutes == m),
+            )
+        }
+        SectionLabel("Show")
+        MenuRow(
+            "Movie artwork",
+            { ctx.update { it.copy(ambient = it.ambient.copy(artwork = !it.ambient.artwork)) } },
+            subtitle = "Backdrops from Jellyfin. Off shows just the sky.",
+            trailing = Trailing.Toggle(cfg.artwork),
+        )
+        MenuRow("Start it now", {
+            ctx.close()
+            ctx.vm.startAmbient()
+        })
+        MenuRow(
+            "Use as the TV's screensaver",
+            {
+                try {
+                    context.startActivity(Intent(Settings.ACTION_DREAM_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: ActivityNotFoundException) {
+                    Toast.makeText(context, "This TV doesn't let you pick a screensaver here.", Toast.LENGTH_LONG).show()
+                }
+            },
+            subtitle = "Choose \"TV Homescreen\" as the screensaver to see it inside other apps too. Google TV may hide this option.",
+        )
+    }
+}
+
+// ---------------- Movie mode ----------------
+
+private fun sceneName(ctx: PageContext, entityId: String): String =
+    if (entityId.isBlank()) "None" else ctx.data.haStates[entityId]?.name ?: entityId.substringAfter('.').replace('_', ' ')
+
+@Composable
+private fun ScenePickerPage(ctx: PageContext, play: Boolean) {
+    var scenes by remember { mutableStateOf<List<HaEntity>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { ctx.vm.loadScenes().fold(onSuccess = { scenes = it }, onFailure = { error = it.message }) }
+    val ha = ctx.settings.homeAssistant
+    val current = if (play) ha.playScene else ha.homeScene
+    fun choose(id: String) = ctx.update {
+        it.copy(homeAssistant = if (play) it.homeAssistant.copy(playScene = id) else it.homeAssistant.copy(homeScene = id))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        HintText(
+            if (play) "Runs when you play a movie or episode from the home screen, for example to dim the lights."
+            else "Runs when you come back to the home screen after watching, for example to bring the lights back up.",
+        )
+        MenuRow("None", { choose("") }, Modifier.focusRequester(ctx.first), trailing = Trailing.Radio(current.isBlank()))
+        when {
+            error != null -> HintText("Couldn't load scenes: $error")
+            scenes == null -> HintText("Loading scenes…")
+            scenes!!.isEmpty() -> HintText("No scenes or scripts found in Home Assistant.")
+        }
+        var lastDomain: String? = null
+        scenes.orEmpty().forEach { e ->
+            if (e.domain != lastDomain) {
+                SectionLabel(if (e.domain == "scene") "Scenes" else "Scripts")
+                lastDomain = e.domain
+            }
+            MenuRow(e.name, { choose(e.entityId) }, subtitle = e.entityId, trailing = Trailing.Radio(current == e.entityId))
+        }
+    }
+}
+
 // ---------------- About ----------------
 
 @Composable
 private fun AboutPage(ctx: PageContext) {
     val context = LocalContext.current
+    val update by ctx.vm.update.collectAsStateWithLifecycle()
     Column {
         MenuRow("TV Homescreen", {}, Modifier.focusRequester(ctx.first), subtitle = "Version ${BuildConfig.VERSION_NAME} · no ads, no tracking")
+        when (val u = update) {
+            is UpdateState.Available -> MenuRow(
+                "Install ${u.release.versionName}",
+                { ctx.vm.installUpdate(context) },
+                subtitle = u.release.notes.lineSequence().firstOrNull { it.isNotBlank() }?.take(120) ?: "A new version is ready",
+                icon = Icons.Default.SystemUpdate,
+            )
+            is UpdateState.Downloading -> MenuRow("Downloading ${u.release.versionName}…", {}, trailing = Trailing.Value("${u.percent}%"))
+            is UpdateState.Installing -> MenuRow("Installing ${u.release.versionName}…", {}, subtitle = "Confirm on screen if the TV asks")
+            is UpdateState.Failed -> MenuRow(
+                if (u.release != null) "Try the update again" else "Check for updates",
+                { if (u.release != null) ctx.vm.installUpdate(context) else ctx.vm.checkForUpdate(manual = true) },
+                subtitle = u.message,
+            )
+            UpdateState.Checking -> MenuRow("Checking for updates…", {})
+            is UpdateState.UpToDate -> MenuRow("Check for updates", { ctx.vm.checkForUpdate(manual = true) }, subtitle = "You have the latest version")
+            UpdateState.Idle -> MenuRow("Check for updates", { ctx.vm.checkForUpdate(manual = true) }, subtitle = "New versions come from GitHub")
+        }
+        if (!Updater.canInstall(context)) {
+            MenuRow(
+                "Allow installing updates",
+                {
+                    startOrToast(context, Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${context.packageName}")))
+                },
+                subtitle = "The TV asks once before this app can install its own updates",
+            )
+        }
         MenuRow(
             "Make this the default home screen",
             {
@@ -607,5 +804,13 @@ private fun AboutPage(ctx: PageContext) {
             },
             subtitle = "Some TVs (like Google TV) hide this option. The README explains how to switch anyway.",
         )
+    }
+}
+
+private fun startOrToast(context: android.content.Context, intent: Intent) {
+    try {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: ActivityNotFoundException) {
+        Toast.makeText(context, "Not available on this TV", Toast.LENGTH_SHORT).show()
     }
 }

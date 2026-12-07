@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,11 +16,35 @@ android {
         applicationId = "com.tvhomescreen"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI sets VERSION_CODE to the build number; the release tag ends with it (v0.2.57).
+        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionName = "0.2.$versionCode"
+        // Where the launcher looks for updates (GitHub "owner/repo").
+        buildConfigField("String", "UPDATE_REPO", "\"hjman65/TVHomescreen\"")
+    }
+
+    // One key for every build, so each new version installs over the last one.
+    // Locally it comes from keystore.properties (not in git); in CI from repository secrets.
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    fun signingValue(env: String, prop: String): String? = System.getenv(env) ?: keystoreProps.getProperty(prop)
+    val releaseStore = signingValue("SIGNING_KEYSTORE", "storeFile")?.let { rootProject.file(it) }?.takeIf { it.exists() }
+
+    signingConfigs {
+        if (releaseStore != null) {
+            create("release") {
+                storeFile = releaseStore
+                storePassword = signingValue("SIGNING_STORE_PASSWORD", "storePassword")
+                keyAlias = signingValue("SIGNING_KEY_ALIAS", "keyAlias")
+                keyPassword = signingValue("SIGNING_KEY_PASSWORD", "keyPassword")
+            }
+        }
     }
 
     buildTypes {
+        val sharedKey = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -26,9 +52,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Signed with the debug key so the APK can be sideloaded directly.
-            // Swap in your own signing config before distributing it anywhere.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = sharedKey
+        }
+        debug {
+            // Same key as release builds, so a debug install can still take updates.
+            signingConfig = sharedKey
         }
     }
 

@@ -38,6 +38,11 @@ import com.tvhomescreen.ui.home.HomeActions
 import com.tvhomescreen.ui.home.HomeScreen
 import com.tvhomescreen.ui.settings.SettingsPanel
 import com.tvhomescreen.ui.theme.LauncherTheme
+import com.tvhomescreen.weather.Weather
+import com.tvhomescreen.weather.WeatherClient
+import com.tvhomescreen.weather.WeatherKind
+import com.tvhomescreen.data.AppJson
+import androidx.compose.foundation.layout.fillMaxSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.JsonObject
@@ -147,7 +152,7 @@ class ScreenshotTest {
             logo = null, progress = progress, positionMs = 1_000,
         )
 
-    private fun sampleData(): HomeData {
+    private fun sampleData(weather: Weather? = null): HomeData {
         val cw = listOf(
             media("m1", "The Long Orbit", "S2 E4 · Perihelion", "S2 E4 · Perihelion   52m   TV-14   ★ 8.4",
                 "A salvage crew drifting past Neptune picks up a signal that shouldn't exist, and has to decide whether answering it is worth the fuel to get home.",
@@ -184,6 +189,7 @@ class ScreenshotTest {
                 entity("cover.blinds", "closed", "Blinds"),
                 entity("sensor.temp", "21.5", "Temperature", mapOf("unit_of_measurement" to "°C")),
             ).associateBy { it.entityId },
+            weather = weather,
         )
     }
 
@@ -262,6 +268,67 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage(File(outDir, "5_home_assistant.png").path)
     }
 
+    private fun press(key: Key, times: Int = 1) {
+        repeat(times) {
+            rule.onRoot().performKeyInput { pressKey(key) }
+            rule.mainClock.advanceTimeBy(600)
+        }
+    }
+
+    private fun shot(name: String) = rule.onRoot().captureRoboImage(File(outDir, "$name.png").path)
+
+    @Test fun dock() {
+        rule.setContent { Home(sampleSettings(LayoutStyle.DOCK)) }
+        settle(); shot("7_dock_apps")
+        press(Key.DirectionUp); press(Key.DirectionRight); settle(); shot("8_dock_media")
+    }
+
+    @Test fun sidebar() {
+        rule.setContent { Home(sampleSettings(LayoutStyle.SIDEBAR, Wallpaper.GRAPHITE)) }
+        settle(); shot("9_sidebar_home")
+        press(Key.DirectionLeft); press(Key.DirectionDown); settle(); shot("10_sidebar_rail")
+        press(Key.DirectionRight); settle(); shot("11_sidebar_watch")
+    }
+
+    @Test fun tiles() {
+        rule.setContent { Home(sampleSettings(LayoutStyle.TILES, Wallpaper.MIDNIGHT)) }
+        settle(); shot("12_tiles")
+        press(Key.DirectionDown, 2); settle(); shot("13_tiles_scrolled")
+    }
+
+    @Test fun spotlight() {
+        rule.setContent { Home(sampleSettings(LayoutStyle.SPOTLIGHT, Wallpaper.OCEAN)) }
+        settle(); press(Key.DirectionRight); settle(); shot("14_spotlight_apps")
+        press(Key.DirectionDown); settle(); press(Key.DirectionRight); settle(); shot("15_spotlight_watch")
+        press(Key.DirectionDown); settle(); shot("16_spotlight_home")
+    }
+
+    @Test fun editorial() {
+        rule.setContent { Home(sampleSettings(LayoutStyle.EDITORIAL)) }
+        settle(); shot("17_editorial")
+        press(Key.DirectionLeft); settle(); shot("18_editorial_lead")
+    }
+
+    @Test fun guide() {
+        rule.setContent { Home(sampleSettings(LayoutStyle.GUIDE)) }
+        settle(); shot("19_guide_apps")
+        press(Key.DirectionDown); press(Key.DirectionRight); settle(); shot("20_guide_continue")
+    }
+
+    private fun weatherShot(name: String, weather: Weather, backdrops: Boolean) {
+        val settings = sampleSettings(LayoutStyle.SHELF).copy(mediaBackdrops = backdrops)
+        rule.setContent {
+            LauncherTheme(settings.accent) {
+                HomeScreen(settings, sampleData(weather), repo, null, {}, emptyFlow(), noActions)
+            }
+        }
+        settle(); shot(name)
+    }
+
+    @Test fun weather_rain_night() = weatherShot("21_weather_rain", WeatherClient.fromWmo(63, isNight = true, temperature = 9), backdrops = false)
+    @Test fun weather_snow() = weatherShot("22_weather_snow", WeatherClient.fromWmo(73, isNight = false, temperature = -3), backdrops = false)
+    @Test fun weather_clear_artwork() = weatherShot("23_weather_clear_artwork", WeatherClient.fromWmo(0, isNight = false, temperature = 24), backdrops = true)
+
     @Test fun settings_panel() {
         val vm = LauncherViewModel(ctx)
         val settings = sampleSettings(LayoutStyle.SHELF)
@@ -274,4 +341,65 @@ class ScreenshotTest {
         settle()
         captureScreenRoboImage(File(outDir, "6_settings.png").path)
     }
+
+    @Test fun ambient_screen() {
+        val settings = sampleSettings(LayoutStyle.SHELF)
+        val data = sampleData(WeatherClient.fromWmo(2, isNight = true, temperature = 7))
+        rule.setContent {
+            LauncherTheme(settings.accent) {
+                com.tvhomescreen.ambient.AmbientScreen(settings, data.weather, emptyList(), androidx.compose.ui.Modifier.fillMaxSize())
+            }
+        }
+        settle(); shot("24_ambient")
+    }
+
+    private val sampleForecast = run {
+        val now = java.time.LocalDateTime.now().withMinute(0).withSecond(0).withNano(0)
+        val kinds = listOf(WeatherKind.RAIN, WeatherKind.RAIN, WeatherKind.CLOUDY, WeatherKind.PARTLY_CLOUDY, WeatherKind.CLEAR, WeatherKind.CLEAR)
+        com.tvhomescreen.weather.Forecast(
+            hours = kinds.mapIndexed { i, k ->
+                com.tvhomescreen.weather.HourForecast(now.plusHours(i * 2L), k, isNight = false, temperature = 8 + i, precipitation = listOf(80, 60, 20, 0, 0, 0)[i])
+            },
+            days = listOf(
+                Triple(WeatherKind.RAIN, 4 to 12, 80), Triple(WeatherKind.CLOUDY, 2 to 9, 20),
+                Triple(WeatherKind.SNOW, -3 to 3, 60), Triple(WeatherKind.CLEAR, -1 to 7, 0),
+            ).mapIndexed { i, (k, t, p) ->
+                com.tvhomescreen.weather.DayForecast(java.time.LocalDate.now().plusDays(i.toLong()), k, t.second, t.first, p)
+            },
+        )
+    }
+
+    @Test fun forecast_dialog() {
+        val settings = sampleSettings(LayoutStyle.SHELF)
+        val weather = WeatherClient.fromWmo(61, isNight = false, temperature = 9).copy(place = "Springfield")
+        rule.setContent {
+            LauncherTheme(settings.accent) {
+                HomeScreen(settings, sampleData(weather), repo, null, {}, emptyFlow(), noActions)
+                com.tvhomescreen.ui.home.ForecastDialog(weather, "Springfield", { Result.success(sampleForecast) }, {})
+            }
+        }
+        settle()
+        captureScreenRoboImage(File(outDir, "25_forecast.png").path)
+    }
+
+    private fun controlShot(name: String, entity: HaEntity) {
+        val settings = sampleSettings(LayoutStyle.SHELF)
+        rule.setContent {
+            LauncherTheme(settings.accent) {
+                HomeScreen(settings, sampleData(), repo, null, {}, emptyFlow(), noActions)
+                com.tvhomescreen.ui.home.EntityControlDialog(entity, {}, {}, {}, {})
+            }
+        }
+        settle()
+        captureScreenRoboImage(File(outDir, "$name.png").path)
+    }
+
+    @Test fun light_control() = controlShot("26_light", AppJson.decodeFromString(
+        """{"entity_id":"light.living_room","state":"on","attributes":{"friendly_name":"Living room","brightness":166,"supported_color_modes":["brightness"]}}""",
+    ))
+
+    @Test fun thermostat_control() = controlShot("27_thermostat", AppJson.decodeFromString(
+        """{"entity_id":"climate.hallway","state":"heat","attributes":{"friendly_name":"Hallway","temperature":21,"current_temperature":19.5,
+           "target_temp_step":0.5,"min_temp":7,"max_temp":30,"hvac_action":"heating","hvac_modes":["off","heat","cool","auto"]}}""",
+    ))
 }

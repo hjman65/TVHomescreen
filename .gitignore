@@ -8,3 +8,8 @@ build/
 .externalNativeBuild
 .cxx
 .kotlin/
+
+# Release signing key and its passwords: never commit these.
+keystore.properties
+*.jks
+*.keystore

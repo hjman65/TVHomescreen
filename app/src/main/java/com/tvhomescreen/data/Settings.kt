@@ -7,6 +7,12 @@ enum class LayoutStyle(val title: String, val description: String) {
     SHELF("Shelf", "Apple TV-inspired. A featured shelf up top that folds away as you scroll."),
     CINEMATIC("Cinematic", "Full-screen artwork that follows whatever you highlight."),
     MINIMAL("Minimal", "Just a clock and your apps on a calm gradient."),
+    DOCK("Glass dock", "Full-screen artwork with your apps on a frosted dock along the bottom."),
+    SIDEBAR("Sidebar", "A navigation rail on the left: Home, Watch, Smart home and Apps."),
+    TILES("Tiles", "A mosaic: a big resume tile beside a block of your apps."),
+    SPOTLIGHT("Spotlight", "One big carousel in the middle. Up and down switch between Apps, Watch and Home."),
+    EDITORIAL("Editorial", "A newspaper front page: your show is the headline, apps are a typeset list."),
+    GUIDE("Guide", "A cable-TV channel guide: each row is a channel, shows are blocks sized by time left."),
 }
 
 @Serializable
@@ -81,8 +87,47 @@ data class HomeAssistantConfig(
     val url: String = "",
     val token: String = "",
     val entities: List<String> = emptyList(),
+    /** Scene or script to run when playback starts from the home screen ("" = none). */
+    val playScene: String = "",
+    /** Scene or script to run when you come back to the home screen after playing something. */
+    val homeScene: String = "",
 ) {
     val isConfigured: Boolean get() = url.isNotBlank() && token.isNotBlank()
+}
+
+/** The screensaver shown on the home screen after a while without remote presses. */
+@Serializable
+data class AmbientConfig(
+    /** 0 turns it off. */
+    val idleMinutes: Int = 5,
+    val artwork: Boolean = true,
+) {
+    companion object {
+        val IdleChoices = listOf(2, 5, 10, 15, 30, 0)
+    }
+}
+
+@Serializable
+enum class TempUnit(val title: String) {
+    AUTO("Automatic"),
+    CELSIUS("Celsius (°C)"),
+    FAHRENHEIT("Fahrenheit (°F)"),
+}
+
+/**
+ * Weather in the top bar and, optionally, as the background.
+ * With no place set, the weather comes from a Home Assistant weather entity if there is one.
+ */
+@Serializable
+data class WeatherConfig(
+    val show: Boolean = true,
+    val background: Boolean = true,
+    val placeName: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val unit: TempUnit = TempUnit.AUTO,
+) {
+    val hasPlace: Boolean get() = latitude != null && longitude != null
 }
 
 val DefaultSections = listOf(
@@ -109,6 +154,8 @@ data class LauncherSettings(
     val hidden: Set<String> = emptySet(),
     val jellyfin: JellyfinConfig = JellyfinConfig(),
     val homeAssistant: HomeAssistantConfig = HomeAssistantConfig(),
+    val weather: WeatherConfig = WeatherConfig(),
+    val ambient: AmbientConfig = AmbientConfig(),
 ) {
     /** Sections in saved order, plus any section types added in newer versions. */
     val orderedSections: List<SectionConfig>
