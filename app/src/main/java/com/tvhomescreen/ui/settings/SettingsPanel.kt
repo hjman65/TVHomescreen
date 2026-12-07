@@ -1,0 +1,611 @@
+package com.tvhomescreen.ui.settings
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import com.tvhomescreen.BuildConfig
+import com.tvhomescreen.HomeData
+import com.tvhomescreen.LauncherViewModel
+import com.tvhomescreen.QuickConnectUi
+import com.tvhomescreen.data.Accent
+import com.tvhomescreen.data.LabelMode
+import com.tvhomescreen.data.LauncherSettings
+import com.tvhomescreen.data.LayoutStyle
+import com.tvhomescreen.data.MediaPlayer
+import com.tvhomescreen.data.TileSize
+import com.tvhomescreen.data.Wallpaper
+import com.tvhomescreen.homeassistant.HaEntity
+import com.tvhomescreen.setup.PhoneSetupServer
+import com.tvhomescreen.setup.qrCode
+import com.tvhomescreen.ui.common.HintText
+import com.tvhomescreen.ui.common.MenuRow
+import com.tvhomescreen.ui.common.SectionLabel
+import com.tvhomescreen.ui.common.Trailing
+import com.tvhomescreen.ui.common.promptText
+import com.tvhomescreen.ui.theme.Surface1
+import com.tvhomescreen.ui.theme.TextSecondary
+import com.tvhomescreen.ui.theme.color
+import kotlinx.coroutines.launch
+
+private enum class Page(val title: String) {
+    MAIN("Settings"),
+    APPEARANCE("Appearance"),
+    ROWS("Home rows"),
+    JELLYFIN("Jellyfin"),
+    HOME_ASSISTANT("Home Assistant"),
+    HA_ENTITIES("Choose devices"),
+    PHONE_SETUP("Set up from your phone"),
+    APPS("Apps"),
+    ABOUT("About"),
+}
+
+/**
+ * Settings slide over the right side of the screen so the home screen stays visible:
+ * layout, wallpaper and accent changes preview live behind the panel.
+ */
+@Composable
+fun SettingsPanel(
+    vm: LauncherViewModel,
+    settings: LauncherSettings,
+    data: HomeData,
+    onClose: () -> Unit,
+    onPickFavorites: () -> Unit,
+) {
+    var stack by remember { mutableStateOf(listOf(Page.MAIN)) }
+    val page = stack.last()
+    fun push(p: Page) { stack = stack + p }
+    fun pop() { if (stack.size > 1) stack = stack.dropLast(1) else onClose() }
+
+    Dialog(
+        onDismissRequest = ::pop,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        LaunchedEffect(window) { window?.setDimAmount(0f) }
+
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(440.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
+                    .background(Surface1)
+                    .padding(horizontal = 16.dp),
+            ) {
+                Text(
+                    page.title,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                    modifier = Modifier.padding(start = 16.dp, top = 32.dp, bottom = 8.dp),
+                )
+                val first = remember(page) { FocusRequester() }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val ctx = PageContext(vm, settings, data, first, ::push, onPickFavorites)
+                    when (page) {
+                        Page.MAIN -> mainPage(ctx)
+                        Page.APPEARANCE -> appearancePage(ctx)
+                        Page.ROWS -> rowsPage(ctx)
+                        Page.JELLYFIN -> item { JellyfinPage(ctx) }
+                        Page.HOME_ASSISTANT -> item { HomeAssistantPage(ctx) }
+                        Page.HA_ENTITIES -> item { EntityPickerPage(ctx) }
+                        Page.PHONE_SETUP -> item { PhoneSetupPage(ctx) }
+                        Page.APPS -> appsPage(ctx)
+                        Page.ABOUT -> item { AboutPage(ctx) }
+                    }
+                }
+                LaunchedEffect(page) { runCatching { first.requestFocus() } }
+            }
+        }
+    }
+}
+
+private class PageContext(
+    val vm: LauncherViewModel,
+    val settings: LauncherSettings,
+    val data: HomeData,
+    val first: FocusRequester,
+    val push: (Page) -> Unit,
+    val pickFavorites: () -> Unit,
+) {
+    fun update(transform: (LauncherSettings) -> LauncherSettings) = vm.updateSettings(transform)
+}
+
+private fun Modifier.first(ctx: PageContext, isFirst: Boolean) = if (isFirst) this.focusRequester(ctx.first) else this
+
+// ---------------- Main ----------------
+
+private fun LazyListScope.mainPage(ctx: PageContext) {
+    val s = ctx.settings
+    item {
+        MenuRow("Appearance", { ctx.push(Page.APPEARANCE) }, Modifier.first(ctx, true),
+            subtitle = "${s.layout.title} · ${s.wallpaper.title} · ${s.accent.title}",
+            icon = Icons.Default.Palette, trailing = Trailing.Chevron)
+    }
+    item {
+        MenuRow("Home rows", { ctx.push(Page.ROWS) },
+            subtitle = "Choose and order what appears on the home screen",
+            icon = Icons.Default.ViewAgenda, trailing = Trailing.Chevron)
+    }
+    item {
+        MenuRow("Jellyfin", { ctx.push(Page.JELLYFIN) },
+            subtitle = if (s.jellyfin.isSignedIn) "${s.jellyfin.userName} on ${s.jellyfin.serverName.ifBlank { s.jellyfin.serverUrl }}"
+            else "Not connected",
+            icon = Icons.Default.Movie, trailing = Trailing.Chevron)
+    }
+    item {
+        MenuRow("Home Assistant", { ctx.push(Page.HOME_ASSISTANT) },
+            subtitle = if (s.homeAssistant.isConfigured) "${s.homeAssistant.entities.size} devices on the home screen" else "Not connected",
+            icon = Icons.Default.Home, trailing = Trailing.Chevron)
+    }
+    item {
+        MenuRow("Set up from your phone", { ctx.push(Page.PHONE_SETUP) },
+            subtitle = "Type server addresses, passwords and tokens on your phone",
+            icon = Icons.Default.QrCode, trailing = Trailing.Chevron)
+    }
+    item {
+        MenuRow("Apps", { ctx.push(Page.APPS) },
+            subtitle = "Favorites and hidden apps",
+            icon = Icons.Default.Apps, trailing = Trailing.Chevron)
+    }
+    item {
+        val context = LocalContext.current
+        MenuRow("Android TV settings", {
+            runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }, subtitle = "Network, display, remotes and accounts", icon = Icons.Default.Settings)
+    }
+    item {
+        MenuRow("About", { ctx.push(Page.ABOUT) }, icon = Icons.Default.Info, trailing = Trailing.Chevron)
+    }
+}
+
+// ---------------- Appearance ----------------
+
+private fun LazyListScope.appearancePage(ctx: PageContext) {
+    val s = ctx.settings
+    item { SectionLabel("Layout") }
+    LayoutStyle.entries.forEachIndexed { i, style ->
+        item {
+            MenuRow(style.title, { ctx.update { it.copy(layout = style) } }, Modifier.first(ctx, i == 0),
+                subtitle = style.description, trailing = Trailing.Radio(s.layout == style))
+        }
+    }
+    item { SectionLabel("Background") }
+    item {
+        MenuRow("Artwork from Jellyfin", { ctx.update { it.copy(mediaBackdrops = !it.mediaBackdrops) } },
+            subtitle = "Show the highlighted movie or show behind the home screen",
+            trailing = Trailing.Toggle(s.mediaBackdrops))
+    }
+    Wallpaper.entries.forEach { w ->
+        item { MenuRow(w.title, { ctx.update { it.copy(wallpaper = w) } }, trailing = Trailing.Radio(s.wallpaper == w)) }
+    }
+    item { SectionLabel("Accent color") }
+    item { AccentPicker(s.accent) { a -> ctx.update { it.copy(accent = a) } } }
+    item { SectionLabel("App tiles") }
+    TileSize.entries.forEach { t ->
+        item { MenuRow("${t.title} tiles", { ctx.update { it.copy(tileSize = t) } }, trailing = Trailing.Radio(s.tileSize == t)) }
+    }
+    item { SectionLabel("App names") }
+    LabelMode.entries.forEach { m ->
+        item { MenuRow(m.title, { ctx.update { it.copy(labels = m) } }, trailing = Trailing.Radio(s.labels == m)) }
+    }
+    item { SectionLabel("Clock") }
+    item {
+        MenuRow("Show clock", { ctx.update { it.copy(showClock = !it.showClock) } }, trailing = Trailing.Toggle(s.showClock))
+    }
+}
+
+@Composable
+private fun AccentPicker(selected: Accent, onSelect: (Accent) -> Unit) {
+    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Accent.entries.forEach { a ->
+            Surface(
+                onClick = { onSelect(a) },
+                modifier = Modifier.size(44.dp),
+                shape = ClickableSurfaceDefaults.shape(CircleShape),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.2f),
+                colors = ClickableSurfaceDefaults.colors(containerColor = a.color(), focusedContainerColor = a.color()),
+                border = ClickableSurfaceDefaults.border(
+                    border = androidx.tv.material3.Border(
+                        androidx.compose.foundation.BorderStroke(if (a == selected) 3.dp else 0.dp, Color.White.copy(alpha = 0.9f)),
+                        inset = 3.dp, shape = CircleShape,
+                    ),
+                    focusedBorder = androidx.tv.material3.Border(
+                        androidx.compose.foundation.BorderStroke(3.dp, Color.White), inset = (-4).dp, shape = CircleShape,
+                    ),
+                ),
+            ) {}
+        }
+    }
+}
+
+// ---------------- Rows ----------------
+
+private fun LazyListScope.rowsPage(ctx: PageContext) {
+    val sections = ctx.settings.orderedSections
+    item { HintText("Turn rows on or off, and use the arrows to reorder them.") }
+    sections.forEachIndexed { i, section ->
+        item(key = section.type.name) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    MenuRow(section.type.title, {
+                        ctx.update { s -> s.copy(sections = s.orderedSections.map { if (it.type == section.type) it.copy(enabled = !it.enabled) else it }) }
+                    }, Modifier.first(ctx, i == 0), trailing = Trailing.Toggle(section.enabled))
+                }
+                SmallIconButton(Icons.Default.KeyboardArrowUp, enabled = i > 0) {
+                    ctx.update { s -> s.copy(sections = s.orderedSections.toMutableList().apply { add(i - 1, removeAt(i)) }) }
+                }
+                SmallIconButton(Icons.Default.KeyboardArrowDown, enabled = i < sections.lastIndex) {
+                    ctx.update { s -> s.copy(sections = s.orderedSections.toMutableList().apply { add(i + 1, removeAt(i)) }) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.padding(start = 4.dp).size(36.dp),
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.08f),
+            contentColor = Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black,
+            disabledContainerColor = Color.Transparent,
+            disabledContentColor = Color.White.copy(alpha = 0.25f),
+        ),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(20.dp)) }
+    }
+}
+
+// ---------------- Jellyfin ----------------
+
+@Composable
+private fun JellyfinPage(ctx: PageContext) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val jf = ctx.settings.jellyfin
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val qc by ctx.vm.quickConnect.collectAsState()
+
+    DisposableEffect(Unit) { onDispose { if (qc !is QuickConnectUi.Done) ctx.vm.cancelQuickConnect() } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        MenuRow(
+            "Server address",
+            {
+                promptText(context, "Jellyfin server address", jf.serverUrl, "http://192.168.1.10:8096") { url ->
+                    if (url.isBlank()) return@promptText
+                    busy = true
+                    status = "Checking…"
+                    scope.launch {
+                        status = ctx.vm.checkJellyfinServer(url).fold(
+                            onSuccess = { "Found server: $it" },
+                            onFailure = { "Couldn't reach that address (${it.message})" },
+                        )
+                        busy = false
+                    }
+                }
+            },
+            Modifier.focusRequester(ctx.first),
+            subtitle = jf.serverName.takeIf { it.isNotBlank() },
+            trailing = Trailing.Value(jf.serverUrl.ifBlank { "Not set" }),
+        )
+
+        if (jf.isSignedIn) {
+            SectionLabel("Account")
+            MenuRow("Signed in as ${jf.userName}", {}, subtitle = jf.serverName.ifBlank { jf.serverUrl })
+            MenuRow("Refresh rows now", { ctx.vm.refreshJellyfinNow(); status = "Refreshing…" })
+            MenuRow("Sign out", { ctx.vm.signOutJellyfin(); status = "Signed out" })
+
+            SectionLabel("Open media with")
+            MediaPlayer.entries.forEach { p ->
+                MenuRow(
+                    p.title,
+                    { ctx.update { it.copy(jellyfin = it.jellyfin.copy(player = p)) } },
+                    subtitle = if (p == MediaPlayer.WHOLPHIN) "Selecting a show plays it directly; hold OK for details"
+                    else "Opens the app (it can't jump to a specific item)",
+                    trailing = Trailing.Radio(jf.player == p),
+                )
+            }
+        } else {
+            SectionLabel("Sign in")
+            MenuRow(
+                "Use Quick Connect",
+                { ctx.vm.startQuickConnect() },
+                enabled = jf.serverUrl.isNotBlank(),
+                subtitle = "Approve this TV from the Jellyfin app on your phone. No typing needed.",
+            )
+            when (val q = qc) {
+                is QuickConnectUi.Waiting -> QuickConnectCode(q.code)
+                is QuickConnectUi.Starting -> HintText("Requesting a code…")
+                is QuickConnectUi.Failed -> HintText(q.message)
+                else -> Unit
+            }
+            MenuRow(
+                "Use username and password",
+                {
+                    promptText(context, "Jellyfin username", jf.userName) { user ->
+                        if (user.isBlank()) return@promptText
+                        promptText(context, "Password for $user", password = true) { pass ->
+                            busy = true
+                            status = "Signing in…"
+                            scope.launch {
+                                status = ctx.vm.signInJellyfin(jf.serverUrl, user, pass) ?: "Signed in"
+                                busy = false
+                            }
+                        }
+                    }
+                },
+                enabled = jf.serverUrl.isNotBlank() && !busy,
+            )
+            MenuRow("Set up from your phone instead", { ctx.push(Page.PHONE_SETUP) }, trailing = Trailing.Chevron)
+        }
+        status?.let { HintText(it) }
+        if (ctx.data.jellyfinError != null && jf.isSignedIn) HintText("Last refresh: ${ctx.data.jellyfinError}")
+    }
+}
+
+@Composable
+private fun QuickConnectCode(code: String) {
+    Column(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .padding(18.dp),
+    ) {
+        Text(code, style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 6.sp))
+        Text(
+            "In Jellyfin on your phone or computer, go to your profile → Quick Connect and enter this code.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+// ---------------- Home Assistant ----------------
+
+@Composable
+private fun HomeAssistantPage(ctx: PageContext) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val ha = ctx.settings.homeAssistant
+    var status by remember { mutableStateOf<String?>(null) }
+
+    fun connect(url: String, token: String) {
+        status = "Connecting…"
+        scope.launch { status = ctx.vm.connectHomeAssistant(url, token) ?: "Connected" }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        HintText("Show lights, switches and scenes on your home screen. Select a tile to toggle it.")
+        MenuRow(
+            "Address",
+            {
+                promptText(context, "Home Assistant address", ha.url, "http://homeassistant.local:8123") { url ->
+                    if (url.isNotBlank()) {
+                        if (ha.token.isNotBlank()) connect(url, ha.token)
+                        else ctx.update { it.copy(homeAssistant = it.homeAssistant.copy(url = com.tvhomescreen.homeassistant.HomeAssistantClient.normalizeUrl(url))) }
+                    }
+                }
+            },
+            Modifier.focusRequester(ctx.first),
+            trailing = Trailing.Value(ha.url.ifBlank { "Not set" }),
+        )
+        MenuRow(
+            "Access token",
+            {
+                promptText(context, "Long-lived access token", password = true) { token ->
+                    if (token.isNotBlank() && ha.url.isNotBlank()) connect(ha.url, token)
+                }
+            },
+            enabled = ha.url.isNotBlank(),
+            subtitle = "Create one in Home Assistant: Profile → Security → Long-lived access tokens. Easier from your phone.",
+            trailing = Trailing.Value(if (ha.token.isBlank()) "Not set" else "Saved"),
+        )
+        MenuRow("Set up from your phone", { ctx.push(Page.PHONE_SETUP) }, trailing = Trailing.Chevron)
+        if (ha.isConfigured) {
+            MenuRow(
+                "Choose devices",
+                { ctx.push(Page.HA_ENTITIES) },
+                subtitle = "${ha.entities.size} selected",
+                trailing = Trailing.Chevron,
+            )
+            MenuRow("Disconnect", {
+                ctx.update { it.copy(homeAssistant = it.homeAssistant.copy(token = "")) }
+                status = "Disconnected"
+            })
+        }
+        (status ?: ctx.data.haError)?.let { HintText(it) }
+    }
+}
+
+@Composable
+private fun EntityPickerPage(ctx: PageContext) {
+    var entities by remember { mutableStateOf<List<HaEntity>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        ctx.vm.loadAllEntities().fold(onSuccess = { entities = it }, onFailure = { error = it.message })
+    }
+    val selected = ctx.settings.homeAssistant.entities
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        when {
+            error != null -> HintText("Couldn't load devices: $error")
+            entities == null -> HintText("Loading devices…")
+            entities!!.isEmpty() -> HintText("No supported devices found.")
+        }
+        // Selected first (in home-screen order), then everything else grouped by type.
+        val list = entities.orEmpty()
+        val chosen = selected.mapNotNull { id -> list.firstOrNull { it.entityId == id } }
+        val others = list.filter { it.entityId !in selected }
+        if (chosen.isNotEmpty()) SectionLabel("On the home screen")
+        chosen.forEachIndexed { i, e -> EntityRow(ctx, e, true, i == 0) }
+        var lastDomain: String? = null
+        others.forEachIndexed { i, e ->
+            if (e.domain != lastDomain) {
+                SectionLabel(e.domain.replace('_', ' '))
+                lastDomain = e.domain
+            }
+            EntityRow(ctx, e, false, chosen.isEmpty() && i == 0)
+        }
+    }
+    LaunchedEffect(entities) { if (entities != null) runCatching { ctx.first.requestFocus() } }
+}
+
+@Composable
+private fun EntityRow(ctx: PageContext, e: HaEntity, checked: Boolean, isFirst: Boolean) {
+    MenuRow(
+        e.name,
+        { ctx.vm.toggleEntity(e.entityId) },
+        Modifier.first(ctx, isFirst),
+        subtitle = "${e.entityId} · ${e.displayState}",
+        trailing = Trailing.Check(checked),
+    )
+}
+
+// ---------------- Phone setup ----------------
+
+@Composable
+private fun PhoneSetupPage(ctx: PageContext) {
+    val server = remember { PhoneSetupServer(ctx.vm::phoneSetupPrefill, ctx.vm::applyPhoneSetup) }
+    var url by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    DisposableEffect(server) {
+        url = runCatching { server.start() }.getOrNull()
+        failed = url == null
+        onDispose { server.stop() }
+    }
+    val qr = remember(url) { url?.let { qrCode(it) } }
+
+    Column {
+        HintText("Scan this with your phone's camera. Your phone must be on the same Wi-Fi as the TV.")
+        if (qr != null) {
+            Box(
+                Modifier.padding(16.dp).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(qr, contentDescription = "Setup QR code", modifier = Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)))
+            }
+            HintText("Or open this address:")
+            Text(url.orEmpty(), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp))
+        }
+        if (failed) HintText("Couldn't find this TV's network address. Is it connected to Wi-Fi or Ethernet?")
+        MenuRow("Done", { /* Back closes the page */ }, Modifier.focusRequester(ctx.first),
+            subtitle = "The page stops working when you leave this screen.")
+        ctx.data.jellyfinError?.let { HintText("Jellyfin: $it") }
+    }
+}
+
+// ---------------- Apps ----------------
+
+private fun LazyListScope.appsPage(ctx: PageContext) {
+    item {
+        MenuRow("Choose favorites", ctx.pickFavorites, Modifier.first(ctx, true),
+            subtitle = "Pick which apps appear in your top row", trailing = Trailing.Chevron)
+    }
+    item {
+        MenuRow("Reset favorites", {
+            ctx.update { it.copy(favorites = emptyList(), favoritesInitialized = false) }
+            ctx.vm.reloadApps()
+        }, subtitle = "Go back to the automatic selection")
+    }
+    item { SectionLabel("Hidden apps") }
+    val hidden = ctx.data.apps.filter { it.packageName in ctx.settings.hidden }
+    if (hidden.isEmpty()) {
+        item { HintText("No hidden apps. Hold OK on any app to hide it.") }
+    }
+    items(hidden, key = { it.packageName }) { app ->
+        MenuRow(app.label, { ctx.vm.setHidden(app.packageName, false) }, subtitle = "Select to unhide")
+    }
+}
+
+// ---------------- About ----------------
+
+@Composable
+private fun AboutPage(ctx: PageContext) {
+    val context = LocalContext.current
+    Column {
+        MenuRow("TV Homescreen", {}, Modifier.focusRequester(ctx.first), subtitle = "Version ${BuildConfig.VERSION_NAME} · no ads, no tracking")
+        MenuRow(
+            "Make this the default home screen",
+            {
+                try {
+                    context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: ActivityNotFoundException) {
+                    Toast.makeText(context, "This TV doesn't offer a home-app setting. See the README for other options.", Toast.LENGTH_LONG).show()
+                }
+            },
+            subtitle = "Some TVs (like Google TV) hide this option. The README explains how to switch anyway.",
+        )
+    }
+}
