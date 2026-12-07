@@ -156,10 +156,73 @@ data class LauncherSettings(
     val homeAssistant: HomeAssistantConfig = HomeAssistantConfig(),
     val weather: WeatherConfig = WeatherConfig(),
     val ambient: AmbientConfig = AmbientConfig(),
+    /** Everyone who uses this TV. The active profile's own settings live in the fields above. */
+    val profiles: List<Profile> = emptyList(),
+    val activeProfileId: String = "",
+    /** Show "Who's watching?" when the TV wakes up (with more than one profile). */
+    val askProfileOnWake: Boolean = true,
 ) {
+    val activeProfile: Profile? get() = profiles.firstOrNull { it.id == activeProfileId }
+
+    /** What belongs to the active profile, as it is right now. */
+    fun snapshot() = ProfileData(layout, wallpaper, mediaBackdrops, accent, tileSize, labels, showClock, sections,
+        favorites, favoritesInitialized, hidden, jellyfin)
+
+    /** A profile's settings, current even for the active one. */
+    fun dataOf(p: Profile): ProfileData = if (p.id == activeProfileId) snapshot() else p.data
+
+    private fun load(d: ProfileData) = copy(layout = d.layout, wallpaper = d.wallpaper, mediaBackdrops = d.mediaBackdrops,
+        accent = d.accent, tileSize = d.tileSize, labels = d.labels, showClock = d.showClock, sections = d.sections,
+        favorites = d.favorites, favoritesInitialized = d.favoritesInitialized, hidden = d.hidden, jellyfin = d.jellyfin)
+
+    /** Saves the active profile's settings into its entry and loads [id]'s. */
+    fun switchTo(id: String): LauncherSettings {
+        val target = profiles.firstOrNull { it.id == id } ?: return this
+        if (id == activeProfileId) return this
+        val saved = profiles.map { if (it.id == activeProfileId) it.copy(data = snapshot()) else it }
+        return copy(profiles = saved, activeProfileId = id).load(target.data)
+    }
+
+    /** Settings saved before profiles existed become the first profile. */
+    fun withDefaultProfile(id: String): LauncherSettings =
+        if (profiles.isNotEmpty() && activeProfile != null) this
+        else copy(
+            profiles = listOf(Profile(id, jellyfin.userName.ifBlank { "Me" }, 0, snapshot())),
+            activeProfileId = id,
+        )
+
     /** Sections in saved order, plus any section types added in newer versions. */
     val orderedSections: List<SectionConfig>
         get() = sections + SectionType.entries
             .filter { t -> sections.none { it.type == t } }
             .map { SectionConfig(it) }
 }
+
+/** Everything that differs between the people using the TV. */
+@Serializable
+data class ProfileData(
+    val layout: LayoutStyle = LayoutStyle.SHELF,
+    val wallpaper: Wallpaper = Wallpaper.MIDNIGHT,
+    val mediaBackdrops: Boolean = true,
+    val accent: Accent = Accent.WHITE,
+    val tileSize: TileSize = TileSize.MEDIUM,
+    val labels: LabelMode = LabelMode.ON_FOCUS,
+    val showClock: Boolean = true,
+    val sections: List<SectionConfig> = DefaultSections,
+    val favorites: List<String> = emptyList(),
+    val favoritesInitialized: Boolean = false,
+    val hidden: Set<String> = emptySet(),
+    val jellyfin: JellyfinConfig = JellyfinConfig(),
+)
+
+@Serializable
+data class Profile(
+    val id: String,
+    val name: String,
+    /** Index into [ProfileColors]. */
+    val color: Int = 0,
+    /** This profile's settings while another profile is active; stale while it is active. */
+    val data: ProfileData = ProfileData(),
+)
+
+val ProfileColors = listOf(0xFF4C8DFF, 0xFFFF6B9A, 0xFF2DD4BF, 0xFFFFB547, 0xFFA77BFF, 0xFFFF7A45)

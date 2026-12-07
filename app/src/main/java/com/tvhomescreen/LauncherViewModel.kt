@@ -9,6 +9,9 @@ import com.tvhomescreen.data.AppInfo
 import com.tvhomescreen.data.HomeAssistantConfig
 import com.tvhomescreen.data.JellyfinConfig
 import com.tvhomescreen.data.LauncherSettings
+import com.tvhomescreen.data.Profile
+import com.tvhomescreen.data.ProfileColors
+import com.tvhomescreen.data.ProfileData
 import com.tvhomescreen.homeassistant.HaEntity
 import com.tvhomescreen.homeassistant.HomeAssistantClient
 import com.tvhomescreen.jellyfin.AuthResult
@@ -84,6 +87,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val appRepository get() = appRepo
 
     init {
+        viewModelScope.launch {
+            // Settings from before profiles become the first profile.
+            store.update { it.withDefaultProfile(UUID.randomUUID().toString()) }
+            val s = currentSettings()
+            if (s.askProfileOnWake && s.profiles.size > 1) _profilePicker.value = true
+        }
         reloadApps()
         viewModelScope.launch {
             settings.filterNotNull().map { it.jellyfin }.distinctUntilChanged().collect { refreshJellyfin() }
@@ -199,6 +208,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val f = featured.await().getOrNull().orEmpty().ifEmpty {
                 (r.orEmpty() + l.orEmpty()).filter { it.backdrop != null }.distinctBy { it.id }
             }
+            // The profile changed while this was loading: these rows belong to someone else.
+            if (currentSettings().jellyfin.userId != cfg.userId) return@coroutineScope
             _data.update { d ->
                 d.copy(
                     continueWatching = r ?: d.continueWatching,
@@ -406,6 +417,73 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // ---------- Profiles ----------
+
+    private val _profilePicker = MutableStateFlow(false)
+    /** True while "Who's watching?" is showing. */
+    val profilePicker: StateFlow<Boolean> = _profilePicker.asStateFlow()
+    private var screenWasOff = false
+
+    fun showProfilePicker() { _profilePicker.value = true; stopAmbient() }
+    fun dismissProfilePicker() { _profilePicker.value = false; noteActivity() }
+
+    /** The TV went to sleep: ask who's watching when the launcher is next shown. */
+    fun onScreenOff() { screenWasOff = true }
+
+    private fun askIfWoken() {
+        if (!screenWasOff) return
+        screenWasOff = false
+        viewModelScope.launch {
+            val s = currentSettings()
+            if (s.askProfileOnWake && s.profiles.size > 1) showProfilePicker()
+        }
+    }
+
+    fun switchProfile(id: String) {
+        _profilePicker.value = false
+        noteActivity()
+        viewModelScope.launch {
+            if (currentSettings().activeProfileId == id) return@launch
+            // Never show one person's rows under another's name, even for a moment.
+            _data.update {
+                it.copy(continueWatching = emptyList(), nextUp = emptyList(), recentlyAdded = emptyList(),
+                    featured = emptyList(), jellyfinError = null)
+            }
+            cancelQuickConnect()
+            store.update { it.switchTo(id) }
+            reloadApps() // picks starting favorites for a new profile
+        }
+    }
+
+    /** Creates a profile that shares the current Jellyfin server (but not the sign-in) and switches to it. */
+    suspend fun addProfile(name: String): String {
+        val id = UUID.randomUUID().toString()
+        val s = currentSettings()
+        val jf = s.jellyfin
+        val used = s.profiles.map { it.color }.toSet()
+        val color = ProfileColors.indices.firstOrNull { it !in used } ?: (s.profiles.size % ProfileColors.size)
+        val profile = Profile(id, name.trim().ifBlank { "Profile ${s.profiles.size + 1}" }, color,
+            ProfileData(jellyfin = JellyfinConfig(serverUrl = jf.serverUrl, serverName = jf.serverName, serverId = jf.serverId, player = jf.player)))
+        store.update { it.copy(profiles = it.profiles + profile) }
+        switchProfile(id)
+        return id
+    }
+
+    fun renameProfile(id: String, name: String) {
+        if (name.isBlank()) return
+        updateSettings { s -> s.copy(profiles = s.profiles.map { if (it.id == id) it.copy(name = name.trim()) else it }) }
+    }
+
+    fun setProfileColor(id: String, color: Int) =
+        updateSettings { s -> s.copy(profiles = s.profiles.map { if (it.id == id) it.copy(color = color) else it }) }
+
+    /** Removes a profile that isn't the one in use. */
+    fun removeProfile(id: String) = updateSettings { s ->
+        if (id == s.activeProfileId) s else s.copy(profiles = s.profiles.filterNot { it.id == id })
+    }
+
+    fun setAskProfileOnWake(ask: Boolean) = updateSettings { it.copy(askProfileOnWake = ask) }
+
     // ---------- Screensaver ----------
 
     private var lastActivity = SystemClock.elapsedRealtime()
@@ -455,6 +533,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onLauncherResumed() {
         noteActivity()
+        askIfWoken()
         if (!playbackActive) return
         playbackActive = false
         viewModelScope.launch {

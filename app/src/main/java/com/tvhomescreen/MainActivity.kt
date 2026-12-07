@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,6 +47,11 @@ import com.tvhomescreen.jellyfin.MediaLauncher
 import com.tvhomescreen.ui.apps.AllAppsScreen
 import com.tvhomescreen.ui.home.AppAction
 import com.tvhomescreen.ui.home.AppMenuDialog
+import com.tvhomescreen.ui.home.Avatar
+import com.tvhomescreen.ui.home.ProfileMenuDialog
+import com.tvhomescreen.ui.home.ProfilePicker
+import com.tvhomescreen.ui.home.avatarOf
+import com.tvhomescreen.ui.common.promptText
 import com.tvhomescreen.ui.home.EntityControlDialog
 import com.tvhomescreen.ui.home.ForecastDialog
 import com.tvhomescreen.ui.home.HomeActions
@@ -61,6 +67,11 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: LauncherViewModel by viewModels()
+
+    // The TV going to sleep; "Who's watching?" shows when it wakes.
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = vm.onScreenOff()
+    }
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -78,6 +89,7 @@ class MainActivity : ComponentActivity() {
             addAction(Intent.ACTION_PACKAGE_REPLACED)
             addDataScheme("package")
         }, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(this, screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { vm.pollWhileVisible() }
@@ -133,6 +145,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         unregisterReceiver(packageReceiver)
+        unregisterReceiver(screenReceiver)
         super.onDestroy()
     }
 }
@@ -154,6 +167,22 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
     var movingPackage by remember { mutableStateOf<String?>(null) }
     var showForecast by remember { mutableStateOf(false) }
     var controlling by remember { mutableStateOf<String?>(null) }
+    var settingsAtJellyfin by remember { mutableStateOf(false) }
+    var managedProfile by remember { mutableStateOf<String?>(null) }
+    val picking by vm.profilePicker.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val avatar = settings.activeProfile?.takeIf { settings.profiles.size > 1 }?.let { settings.avatarOf(it) }
+
+    fun addProfile() {
+        promptText(context, "Name for the new profile", name = true) { name ->
+            if (name.isNotBlank()) scope.launch {
+                vm.addProfile(name)
+                // Next step for a new profile: its own Jellyfin sign-in.
+                settingsAtJellyfin = true
+                showSettings = true
+            }
+        }
+    }
     val ambient by vm.ambient.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
     val hasUpdate = update is UpdateState.Available
@@ -170,7 +199,7 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
         }
     }
 
-    val actions = remember(settings, hasUpdate) {
+    val actions = remember(settings, hasUpdate, avatar) {
         object : HomeActions {
             override fun launchApp(app: AppInfo) = launch(app)
             override fun showAppMenu(app: AppInfo) { menuApp = app }
@@ -186,6 +215,8 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
             override fun controlEntity(entity: HaEntity) { controlling = entity.entityId }
             override fun openForecast() { showForecast = true }
             override val updateAvailable: Boolean get() = hasUpdate
+            override val profileAvatar: Avatar? get() = avatar
+            override fun openProfiles() = vm.showProfilePicker()
         }
     }
 
@@ -223,7 +254,11 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
             vm = vm,
             settings = settings,
             data = data,
-            onClose = { showSettings = false },
+            onClose = { showSettings = false; settingsAtJellyfin = false },
+            openJellyfin = settingsAtJellyfin,
+            onSwitchProfile = { showSettings = false; vm.showProfilePicker() },
+            onAddProfile = { showSettings = false; addProfile() },
+            onManageProfile = { managedProfile = it },
             onPickFavorites = {
                 showSettings = false
                 screen = Screen.AllApps(pickFavorites = true)
@@ -285,11 +320,34 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
         )
     }
 
+    if (picking) {
+        ProfilePicker(
+            settings = settings,
+            onPick = { vm.switchProfile(it); screen = Screen.Home; backToTop.tryEmit(Unit) },
+            onAdd = { vm.dismissProfilePicker(); addProfile() },
+            onManage = { managedProfile = it.id },
+            onDismiss = { vm.dismissProfilePicker() },
+        )
+    }
+
+    managedProfile?.let { id ->
+        val p = settings.profiles.firstOrNull { it.id == id }
+        if (p == null) managedProfile = null
+        else ProfileMenuDialog(
+            profile = p,
+            isActive = id == settings.activeProfileId,
+            onRename = { promptText(context, "Rename profile", p.name, name = true) { vm.renameProfile(id, it) } },
+            onColor = { vm.setProfileColor(id, it) },
+            onRemove = { managedProfile = null; vm.removeProfile(id) },
+            onDismiss = { managedProfile = null },
+        )
+    }
+
     // Screensaver: after a while with no button presses on the plain home screen.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val canIdle by rememberUpdatedState(
         screen == Screen.Home && !showSettings && !showForecast && menuApp == null && menuMedia == null &&
-            movingPackage == null && controlling == null,
+            movingPackage == null && controlling == null && !picking && managedProfile == null,
     )
     LaunchedEffect(settings.ambient.idleMinutes) {
         val limit = settings.ambient.idleMinutes * 60_000L

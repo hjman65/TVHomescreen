@@ -144,6 +144,17 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
 #grid .hid{opacity:.45}
 .chk{position:absolute;top:8px;right:8px;width:26px;height:26px;border-radius:50%;background:#fff;display:grid;place-items:center;z-index:3}
 .chk svg{width:18px;height:18px;fill:#000}
+/* Profiles */
+.who{inset:0;background:linear-gradient(#15182A,#07070B);display:flex;flex-direction:column;align-items:center;justify-content:center}
+.who h1{margin:0 0 48px;font-size:40px;font-weight:600}
+.avs{display:flex;gap:36px}
+.av{width:150px;display:flex;flex-direction:column;align-items:center}
+.av i{width:132px;height:132px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:55px;font-weight:700;transition:transform .15s,box-shadow .15s}
+.av.f i{transform:scale(1.1);box-shadow:0 0 0 4px #fff}
+.av.add i{box-shadow:inset 0 0 0 2px rgba(255,255,255,.35);font-size:60px;font-weight:300;color:#B4B4C0}.av.add.f i{box-shadow:inset 0 0 0 2px rgba(255,255,255,.35),0 0 0 4px #fff}
+.av b{margin-top:20px;font-size:16px;font-weight:500;color:#B4B4C0;transition:transform .15s}.av.f b{color:#F4F4F7;transform:scale(1.1)}
+.who p{margin:56px 0 0;font-size:14px;color:#7D7D8C}
+#pbtn{background:var(--pc);box-shadow:none;font-size:20px;font-weight:700}#pbtn.f{background:var(--pc);box-shadow:0 0 0 2px #fff}
 #toast{position:absolute;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;z-index:20;background:#22222A;border-radius:999px;padding:10px 20px;font-size:14px;font-weight:500;white-space:nowrap;transition:opacity .2s,transform .2s;pointer-events:none}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 #splash{position:absolute;inset:0;z-index:15;display:grid;place-items:center;background:#000 center/cover;opacity:0;pointer-events:none;transition:opacity .25s}
@@ -161,6 +172,7 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
   <canvas class="layer" id="fx" width="1920" height="1080"></canvas>
   <div id="hero"><div id="heroIn"></div></div>
   <div id="top"><div class="pill" id="pill" data-top="wx" title="Forecast"><span id="wx"></span><i class="dv" id="dv"></i><span id="clock"></span></div>
+    <div class="bb" data-top="who" id="pbtn" title="Switch profile"></div>
     <div class="bb" data-top="apps" title="All apps"><svg viewBox="0 0 24 24"><path d="M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z"/></svg></div>
     <div class="bb" data-top="set" title="Settings"><span class="badge" id="badge"></span><svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></div>
   </div>
@@ -172,7 +184,7 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
 </div>
 <div id="legend">
   <span><kbd>← ↑ → ↓</kbd>move</span><span><kbd>Enter</kbd>OK</span><span><kbd>M</kbd>or hold Enter: options</span>
-  <span><kbd>Esc</kbd>Back</span><span><kbd>H</kbd>Home</span><span><kbd>S</kbd>Settings</span><span><kbd>W</kbd>change the weather</span><span><kbd>Z</kbd>screensaver</span>
+  <span><kbd>Esc</kbd>Back</span><span><kbd>H</kbd>Home</span><span><kbd>S</kbd>Settings</span><span><kbd>W</kbd>change the weather</span><span><kbd>Z</kbd>screensaver</span><span><kbd>P</kbd>who's watching</span>
   <span>OK on the weather: forecast</span><span>Hold OK on a light, or OK on the thermostat: controls</span>
   <span class="s">Sample apps and artwork. Mouse works too: hover to highlight, click for OK, right-click for options.</span>
 </div>
@@ -281,7 +293,9 @@ Object.assign(P, {
 });
 
 /* ---- Settings, kept in this browser only ---- */
-const DEFAULTS = { wallpaper:"MIDNIGHT", backdrops:true, accent:"WHITE", tile:"MEDIUM", labels:"ON_FOCUS", clock:true, wxShow:true, wxBg:true, wx:"RAIN", idle:5, ambArt:true, playScene:"", homeScene:"", updateDemo:true,
+const PCOL = ["#4C8DFF","#FF6B9A","#2DD4BF","#FFB547","#A77BFF","#FF7A45"];
+const PKEYS = ["wallpaper","backdrops","accent","tile","labels","clock","sections","favorites","hidden"];
+const DEFAULTS = { profiles:[{ id:"p1", name:"Alex", color:0 }, { id:"p2", name:"Sam", color:1, data:{ wallpaper:"AURORA", accent:"PINK", favorites:[3,1,7,2,9].map(i => APPS[i] && APPS[i].pkg).filter(Boolean) } }], active:"p1", ask:true, wallpaper:"MIDNIGHT", backdrops:true, accent:"WHITE", tile:"MEDIUM", labels:"ON_FOCUS", clock:true, wxShow:true, wxBg:true, wx:"RAIN", idle:5, ambArt:true, playScene:"", homeScene:"", updateDemo:true,
   sections:Object.fromEntries(SECTIONS.map(s => [s[0], true])), favorites:APPS.slice(0,7).map(a => a.pkg), hidden:[] };
 let S = structuredClone(DEFAULTS);
 try { const saved = JSON.parse(localStorage.getItem("shelf-preview") || "null"); if (saved) S = { ...S, ...saved }; } catch (e) {}
@@ -298,8 +312,9 @@ function buildRows() {
   for (const [t] of SECTIONS) {
     if (!S.sections[t]) continue;
     if (t === "FAVORITES") out.push({ key:t, kind:"fav", items:[...favs.map(a => ({ app:a })), { add:true }] });
-    if (t === "CONTINUE_WATCHING") out.push({ key:t, kind:"media", title:SEC[t], play:true, items:CW.map(m => ({ m })) });
-    if (t === "NEXT_UP") out.push({ key:t, kind:"media", title:SEC[t], play:true, items:CW.slice(2).map(m => ({ m })) });
+    const cw = myCW();
+    if (t === "CONTINUE_WATCHING" && cw.length) out.push({ key:t, kind:"media", title:SEC[t], play:true, items:cw.map(m => ({ m })) });
+    if (t === "NEXT_UP" && cw.length > 2) out.push({ key:t, kind:"media", title:SEC[t], play:true, items:cw.slice(2).map(m => ({ m })) });
     if (t === "RECENTLY_ADDED") out.push({ key:t, kind:"media", title:SEC[t], play:false, items:LATEST.map(m => ({ m })) });
     if (t === "HOME_ASSISTANT") out.push({ key:t, kind:"ha", title:SEC[t], items:HA.map(e => ({ e })) });
     if (t === "ALL_APPS") {
@@ -387,6 +402,8 @@ function applyLook() {
   $("#fx").style.display = S.wxBg ? "" : "none"; if (still && typeof frame === "function") requestAnimationFrame(frame);
   ["#bd","#shade","#shade2"].forEach(s => $(s).style.display = S.backdrops ? "" : "none");
   rowsEl.dataset.labels = S.labels; stage.style.setProperty("--acc", ACCENT[S.accent][1]);
+  const pb = $("#pbtn"), who = me(); pb.style.display = S.profiles.length > 1 ? "" : "none";
+  pb.textContent = who.name[0].toUpperCase(); pb.style.setProperty("--pc", PCOL[who.color % 6]); pb.title = `${who.name}: switch profile`;
   if (S.wxShow) $("#pill").dataset.top = "wx"; else $("#pill").removeAttribute("data-top");
   $("#badge").style.display = S.updateDemo ? "" : "none"; $("[data-top=set]").title = S.updateDemo ? "Settings, update available" : "Settings";
   stage.style.setProperty("--accB", S.accent === "WHITE" ? "#4C8DFF" : ACCENT[S.accent][1]);
@@ -416,6 +433,9 @@ function openMenu(target) {
   paintOv();
 }
 const setRows = () => [
+  ["h","Profiles"],
+  ["Switch profile", () => `${me().name} · ${S.profiles.length} on this TV`, () => { closeOv(); openWho(); }],
+  ["Ask who's watching when the TV turns on", () => S.ask ? "On" : "Off", () => S.ask = !S.ask],
   ["h","Appearance"],
   ["Background", () => WALL[S.wallpaper][0], d => S.wallpaper = cyc(WALL, S.wallpaper, d)],
   ["Artwork from Jellyfin", () => S.backdrops ? "On" : "Off", () => S.backdrops = !S.backdrops],
@@ -467,7 +487,7 @@ function paintOv() {
     $("#ov").querySelectorAll("[data-i]").forEach(n => n.classList.toggle("f", +n.dataset.i === ov.i && (n.dataset.m == null || +n.dataset.m === ov.m)));
     return;
   }
-  const sel = ov.kind === "menu" ? ".mi" : ov.kind === "set" ? ".si" : "#grid .tile";
+  const sel = ov.kind === "menu" ? ".mi" : ov.kind === "set" ? ".si" : ov.kind === "who" ? ".av" : "#grid .tile";
   const all = $("#ov").querySelectorAll(sel); all.forEach((n, i) => n.classList.toggle("f", i === ov.i));
   if (ov.kind === "set") { const n = all[ov.i], l = $("#setList"), top = n.offsetTop - 160; l.style.transform = `translateY(${-Math.max(0, Math.min(top, l.scrollHeight - $("#setWrap").clientHeight))}px)`; }
   if (ov.kind === "apps") { const n = all[ov.i], g = $("#grid"); const y = Math.max(0, n.parentElement.offsetTop - g.offsetTop - 120); g.style.transform = `translateY(${-y}px)`; }
@@ -555,6 +575,48 @@ function play(m) {
   if (S.homeScene) setTimeout(() => toast(`Back on the home screen: ${S.homeScene} runs`), 2600);
 }
 
+/* ---- Profiles, as ProfilePicker in Profiles.kt. Each keeps its own favorites, look and Jellyfin rows. ---- */
+const me = () => S.profiles.find(p => p.id === S.active) || S.profiles[0];
+const pIndex = () => Math.max(0, S.profiles.findIndex(p => p.id === S.active));
+// Sample "Continue watching" per Jellyfin account; profiles added here aren't signed in yet.
+function myCW() { const i = pIndex(); return i === 0 ? CW : i === 1 ? [CW[3], CW[1], CW[4], CW[0]] : []; }
+function switchTo(id) {
+  if (id === S.active) return;
+  const cur = me(), next = S.profiles.find(p => p.id === id); if (!next) return;
+  cur.data = Object.fromEntries(PKEYS.map(k => [k, structuredClone(S[k])]));
+  const d = next.data || {}; PKEYS.forEach(k => S[k] = structuredClone(k in d ? d[k] : DEFAULTS[k]));
+  S.active = id; save(); scrollX = {}; R = 0; C = 0; zone = "list"; featIdx = 0;
+}
+function openWho() {
+  const n = S.profiles.length;
+  ov = { kind:"who", i:ov && ov.kind === "who" ? Math.min(ov.i, n) : pIndex(), n:n < 6 ? n + 1 : n };
+  $("#ov").innerHTML = `<div class="sheet who layer"><h1>Who's watching?</h1><div class="avs">${S.profiles.map((p, i) =>
+    `<div class="av" data-i="${i}"><i style="background:linear-gradient(135deg,${PCOL[p.color % 6]},${PCOL[p.color % 6]}88)">${esc(p.name[0].toUpperCase())}</i><b>${esc(p.name)}</b></div>`).join("")}
+    ${n < 6 ? `<div class="av add" data-i="${n}"><i>+</i><b>Add profile</b></div>` : ""}</div>
+    <p>Hold OK on a profile to change its color or remove it</p></div>`;
+  paintOv();
+}
+function pickProfile(i) {
+  if (i < S.profiles.length) {
+    const p = S.profiles[i], changed = p.id !== S.active; switchTo(p.id); closeOv();
+    if (changed) toast(`Hi ${p.name}: your apps and Continue watching`);
+    return;
+  }
+  const names = ["Kids", "Guest", "Jamie", "Robin"], used = S.profiles.map(p => p.name);
+  const name = names.find(x => !used.includes(x)) || `Profile ${S.profiles.length + 1}`;
+  const colors = S.profiles.map(p => p.color), color = [0,1,2,3,4,5].find(c => !colors.includes(c)) ?? 0;
+  S.profiles.push({ id:"p" + Date.now(), name, color }); switchTo(S.profiles[S.profiles.length - 1].id); closeOv();
+  toast(`Added "${name}". On the TV you type the name, then sign in to Jellyfin`);
+}
+function profileMenu(i) {
+  const p = S.profiles[i]; if (!p) return;
+  const items = [["Change color", () => { p.color = (p.color + 1) % 6; save(); }]];
+  if (p.id !== S.active) items.push(["Remove profile", () => { S.profiles = S.profiles.filter(x => x !== p); save(); }]);
+  ov = { kind:"menu", i:0, items, back:{ kind:"who" } };
+  $("#ov").innerHTML += `<div id="dim"></div><div class="sheet menu" style="left:290px"><h2>${esc(p.name)}</h2><div class="sub">${p.id === S.active ? "Using now. Switch first to remove it." : ""}</div><div class="mis">${items.map((it, j) => `<div class="mi" data-i="${j}">${esc(it[0])}</div>`).join("")}</div></div>`;
+  paintOv();
+}
+
 /* ---- Actions ---- */
 function toggleFav(a) {
   S.favorites = S.favorites.includes(a.pkg) ? S.favorites.filter(p => p !== a.pkg) : [...S.favorites, a.pkg];
@@ -566,7 +628,7 @@ function moveBy(d) {
   [S.favorites[i], S.favorites[j]] = [S.favorites[j], S.favorites[i]]; C = j; save(); refresh();
 }
 function ok() {
-  if (zone === "top") { const t = tops()[topI].dataset.top; return t === "wx" ? openForecast() : t === "set" ? openSettings() : openApps(false); }
+  if (zone === "top") { const t = tops()[topI].dataset.top; return t === "wx" ? openForecast() : t === "who" ? openWho() : t === "set" ? openSettings() : openApps(false); }
   const row = rows[R], it = row.items[C];
   if (it.add) return openApps(true);
   if (it.app) return launch(it.app);
@@ -641,6 +703,13 @@ function key(k, long) {
   lastAct = Date.now();
   if (amb) return stopAmb();   // any button only wakes the home screen
   if (k === "amb") { if (ov) closeOv(); return startAmb(); }
+  if (ov && ov.kind === "who") {
+    if (k === "left") ov.i = Math.max(0, ov.i - 1); else if (k === "right") ov.i = Math.min(ov.n - 1, ov.i + 1);
+    else if (k === "ok" && !long) return pickProfile(ov.i);
+    else if (k === "ok" || k === "menu") return profileMenu(ov.i);
+    else if (k === "back" || k === "home") return closeOv();
+    return paintOv();
+  }
   if (ov && ov.kind === "fc") { if (k === "ok" || k === "back") closeOv(); return; }
   if (ov && ov.kind === "ctl") {
     const n = ctlRows(), e = ov.e;
@@ -659,13 +728,13 @@ function key(k, long) {
   }
   if (ov && ov.kind === "menu") {
     if (k === "up") ov.i = Math.max(0, ov.i - 1); else if (k === "down") ov.i = Math.min(ov.items.length - 1, ov.i + 1);
-    else if (k === "ok") { const fn = ov.items[ov.i][1], prev = ov.back; ov = null; $("#ov").innerHTML = ""; fn(); if (prev && prev.kind === "apps" && !moving) { ov = prev; openApps(prev.pick); } else refresh(); return; }
-    else if (k === "back") { const prev = ov.back; closeOv(); if (prev && prev.kind === "apps") { ov = prev; openApps(prev.pick); } return; }
+    else if (k === "ok") { const fn = ov.items[ov.i][1], prev = ov.back; ov = null; $("#ov").innerHTML = ""; fn(); if (prev && prev.kind === "apps" && !moving) { ov = prev; openApps(prev.pick); } else if (prev && prev.kind === "who") { refresh(); openWho(); } else refresh(); return; }
+    else if (k === "back") { const prev = ov.back; closeOv(); if (prev && prev.kind === "apps") { ov = prev; openApps(prev.pick); } else if (prev && prev.kind === "who") openWho(); return; }
     return paintOv();
   }
   if (ov && ov.kind === "set") {
     if (k === "up") ov.i = Math.max(0, ov.i - 1); else if (k === "down") ov.i = Math.min(ov.n - 1, ov.i + 1);
-    else if (k === "ok" || k === "left" || k === "right") { setRows().filter(x => x[0] !== "h")[ov.i][2](k === "left" ? -1 : 1); save(); refresh(); if (ov) drawSettings(); return; }
+    else if (k === "ok" || k === "left" || k === "right") { setRows().filter(x => x[0] !== "h")[ov.i][2](k === "left" ? -1 : 1); save(); refresh(); if (ov && ov.kind === "set") drawSettings(); return; }
     else if (k === "back" || k === "settings") return closeOv();
     return paintOv();
   }
@@ -683,6 +752,7 @@ function key(k, long) {
     else if (k === "ok" || k === "back") { moving = null; refresh(); }
     return;
   }
+  if (k === "who") return openWho();
   if (k === "settings") return openSettings();
   if (k === "home") return back();
   if (k === "back") return back();
@@ -697,7 +767,7 @@ function key(k, long) {
 }
 
 /* Keyboard: Enter held for half a second counts as a long press, as on the remote. */
-const KEYS = { ArrowUp:"up", ArrowDown:"down", ArrowLeft:"left", ArrowRight:"right", Escape:"back", Backspace:"back", h:"home", H:"home", s:"settings", S:"settings", m:"menu", M:"menu", w:"weather", W:"weather", z:"amb", Z:"amb", ContextMenu:"menu" };
+const KEYS = { ArrowUp:"up", ArrowDown:"down", ArrowLeft:"left", ArrowRight:"right", Escape:"back", Backspace:"back", h:"home", H:"home", s:"settings", S:"settings", m:"menu", M:"menu", w:"weather", W:"weather", z:"amb", Z:"amb", p:"who", P:"who", ContextMenu:"menu" };
 let holdT = null, held = false;
 addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -710,7 +780,7 @@ addEventListener("keydown", e => {
 addEventListener("keyup", e => { if ((e.key === "Enter" || e.key === " ") && holdT) { clearTimeout(holdT); holdT = null; if (!held) key("ok"); } });
 
 /* Mouse: hover highlights, click is OK, right-click is the options menu. */
-const hit = t => t.closest("[data-r],[data-top],.mi,.si,.pbtn,.step,.mode");
+const hit = t => t.closest("[data-r],[data-top],.mi,.si,.pbtn,.step,.mode,.av");
 stage.addEventListener("mousemove", e => {
   lastAct = Date.now(); if (amb) return;
   const n = hit(e.target); if (!n || n.classList.contains("f") || moving) return;
@@ -738,6 +808,7 @@ addEventListener("resize", fit);
   APPS.forEach(a => a.art = banner(a));
   [...CW, ...LATEST].forEach(m => { m.card = art(m, 640, 360); m.backdrop = art(m, 1280, 720); });
   fit(); tick(); setInterval(tick, 15000); refresh(); requestAnimationFrame(frame); stage.focus();
+  if (S.ask && S.profiles.length > 1) openWho();   // as when the TV turns on
 });
 }
 </script>

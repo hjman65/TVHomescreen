@@ -197,13 +197,16 @@ fun promptText(
     initial: String = "",
     hint: String = "",
     password: Boolean = false,
+    name: Boolean = false,
     onResult: (String) -> Unit,
 ) {
     val input = EditText(context).apply {
         setText(initial)
         this.hint = hint
         setSingleLine()
-        inputType = if (password) {
+        inputType = if (name) {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        } else if (password) {
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         } else {
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI

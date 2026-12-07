@@ -48,6 +48,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -106,6 +108,9 @@ interface HomeActions {
     /** Brightness, temperature or mode for a light or thermostat. */
     fun controlEntity(entity: HaEntity) {}
     fun openForecast() {}
+    /** The current profile, shown in the top bar when there is more than one. */
+    val profileAvatar: Avatar? get() = null
+    fun openProfiles() {}
     val updateAvailable: Boolean get() = false
 }
 
@@ -542,6 +547,7 @@ internal fun TopBar(
                 }
             }
         }
+        actions?.profileAvatar?.let { avatar -> ProfileButton(avatar) { actions.openProfiles() } }
         BarButton(Icons.Default.Apps, "All apps", onAllApps)
         BarButton(Icons.Default.Settings, if (actions?.updateAvailable == true) "Settings, update available" else "Settings", onSettings, badge = actions?.updateAvailable == true)
     }
@@ -555,6 +561,24 @@ internal val BarText = androidx.compose.ui.text.TextStyle(
     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
     fontFeatureSettings = "tnum",
 )
+
+/** The current profile's picture; selecting it opens "Who's watching?". */
+@Composable
+internal fun ProfileButton(avatar: Avatar, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(BarHeight),
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
+        colors = ClickableSurfaceDefaults.colors(containerColor = GlassFill, focusedContainerColor = Color.White),
+        border = ClickableSurfaceDefaults.border(
+            border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, GlassEdge), shape = CircleShape),
+            focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color.White), shape = CircleShape),
+        ),
+    ) {
+        ProfileAvatar(avatar, BarHeight, Modifier.semantics { contentDescription = "Profile: ${avatar.name}. Switch profile" })
+    }
+}
 
 /** Round glass button that turns solid white when highlighted. */
 @Composable

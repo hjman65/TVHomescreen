@@ -36,7 +36,7 @@ import com.tvhomescreen.ui.theme.TextSecondary
 enum class AppAction { OPEN, TOGGLE_FAVORITE, MOVE, TOGGLE_HIDDEN, INFO, UNINSTALL }
 
 @Composable
-private fun MenuDialog(title: String, subtitle: String?, onDismiss: () -> Unit, content: @Composable (FocusRequester) -> Unit) {
+internal fun MenuDialog(title: String, subtitle: String?, onDismiss: () -> Unit, content: @Composable (FocusRequester) -> Unit) {
     val first = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(

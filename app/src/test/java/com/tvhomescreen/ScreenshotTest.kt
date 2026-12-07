@@ -402,4 +402,35 @@ class ScreenshotTest {
         """{"entity_id":"climate.hallway","state":"heat","attributes":{"friendly_name":"Hallway","temperature":21,"current_temperature":19.5,
            "target_temp_step":0.5,"min_temp":7,"max_temp":30,"hvac_action":"heating","hvac_modes":["off","heat","cool","auto"]}}""",
     ))
+
+    private fun withProfiles(s: LauncherSettings) = s.withDefaultProfile("p1").let { one ->
+        one.copy(profiles = one.profiles.map { it.copy(name = "Alex") } + listOf(
+            com.tvhomescreen.data.Profile("p2", "Sam", 1),
+            com.tvhomescreen.data.Profile("p3", "Kids", 2),
+        ))
+    }
+
+    @Test fun profile_picker() {
+        val settings = withProfiles(sampleSettings(LayoutStyle.SHELF))
+        rule.setContent {
+            LauncherTheme(settings.accent) {
+                com.tvhomescreen.ui.home.ProfilePicker(settings, {}, {}, {}, {})
+            }
+        }
+        settle()
+        captureScreenRoboImage(File(outDir, "28_profiles.png").path)
+    }
+
+    @Test fun profile_button() {
+        val settings = withProfiles(sampleSettings(LayoutStyle.SHELF))
+        val actions = object : HomeActions by noActions {
+            override val profileAvatar get() = com.tvhomescreen.ui.home.Avatar("Alex", 0, null)
+        }
+        rule.setContent {
+            LauncherTheme(settings.accent) {
+                HomeScreen(settings, sampleData(WeatherClient.fromWmo(2, isNight = false, temperature = 14)), repo, null, {}, emptyFlow(), actions)
+            }
+        }
+        settle(); press(Key.DirectionUp); settle(); shot("29_profile_button")
+    }
 }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
@@ -95,6 +96,7 @@ import kotlinx.coroutines.launch
 
 private enum class Page(val title: String) {
     MAIN("Settings"),
+    PROFILES("Profiles"),
     APPEARANCE("Appearance"),
     ROWS("Home rows"),
     JELLYFIN("Jellyfin"),
@@ -120,8 +122,12 @@ fun SettingsPanel(
     data: HomeData,
     onClose: () -> Unit,
     onPickFavorites: () -> Unit,
+    openJellyfin: Boolean = false,
+    onSwitchProfile: () -> Unit = {},
+    onAddProfile: () -> Unit = {},
+    onManageProfile: (String) -> Unit = {},
 ) {
-    var stack by remember { mutableStateOf(listOf(Page.MAIN)) }
+    var stack by remember { mutableStateOf(if (openJellyfin) listOf(Page.MAIN, Page.JELLYFIN) else listOf(Page.MAIN)) }
     val page = stack.last()
     fun push(p: Page) { stack = stack + p }
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) else onClose() }
@@ -154,9 +160,10 @@ fun SettingsPanel(
                     contentPadding = PaddingValues(bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    val ctx = PageContext(vm, settings, data, first, ::push, onPickFavorites, onClose)
+                    val ctx = PageContext(vm, settings, data, first, ::push, onPickFavorites, onClose, ProfileCallbacks(onSwitchProfile, onAddProfile, onManageProfile))
                     when (page) {
                         Page.MAIN -> mainPage(ctx)
+                        Page.PROFILES -> item { ProfilesPage(ctx) }
                         Page.APPEARANCE -> appearancePage(ctx)
                         Page.ROWS -> rowsPage(ctx)
                         Page.JELLYFIN -> item { JellyfinPage(ctx) }
@@ -185,6 +192,7 @@ private class PageContext(
     val push: (Page) -> Unit,
     val pickFavorites: () -> Unit,
     val close: () -> Unit,
+    val profiles: ProfileCallbacks,
 ) {
     fun update(transform: (LauncherSettings) -> LauncherSettings) = vm.updateSettings(transform)
 }
@@ -196,7 +204,12 @@ private fun Modifier.first(ctx: PageContext, isFirst: Boolean) = if (isFirst) th
 private fun LazyListScope.mainPage(ctx: PageContext) {
     val s = ctx.settings
     item {
-        MenuRow("Appearance", { ctx.push(Page.APPEARANCE) }, Modifier.first(ctx, true),
+        MenuRow("Profiles", { ctx.push(Page.PROFILES) }, Modifier.first(ctx, true),
+            subtitle = listOfNotNull(s.activeProfile?.name, "${s.profiles.size} on this TV".takeIf { s.profiles.size > 1 }).joinToString(" · "),
+            icon = Icons.Default.People, trailing = Trailing.Chevron)
+    }
+    item {
+        MenuRow("Appearance", { ctx.push(Page.APPEARANCE) },
             subtitle = "${s.layout.title} · ${s.wallpaper.title} · ${s.accent.title}",
             icon = Icons.Default.Palette, trailing = Trailing.Chevron)
     }
@@ -373,6 +386,7 @@ private fun JellyfinPage(ctx: PageContext) {
     DisposableEffect(Unit) { onDispose { if (qc !is QuickConnectUi.Done) ctx.vm.cancelQuickConnect() } }
 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (ctx.settings.profiles.size > 1) ctx.settings.activeProfile?.let { HintText("Jellyfin account for ${it.name}'s profile. Each profile signs in on its own.") }
         MenuRow(
             "Server address",
             {
@@ -676,6 +690,43 @@ private fun LazyListScope.appsPage(ctx: PageContext) {
     }
     items(hidden, key = { it.packageName }) { app ->
         MenuRow(app.label, { ctx.vm.setHidden(app.packageName, false) }, subtitle = "Select to unhide")
+    }
+}
+
+// ---------------- Profiles ----------------
+
+private class ProfileCallbacks(val switch: () -> Unit, val add: () -> Unit, val manage: (String) -> Unit)
+
+@Composable
+private fun ProfilesPage(ctx: PageContext) {
+    val s = ctx.settings
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        HintText("Each person gets their own Jellyfin account (so their own Continue watching and Next up), favorite apps and look. Home Assistant, weather and the screensaver are shared.")
+        val canSwitch = s.profiles.size > 1
+        MenuRow("Switch profile", ctx.profiles.switch, if (canSwitch) Modifier.focusRequester(ctx.first) else Modifier, enabled = canSwitch,
+            subtitle = if (s.profiles.size > 1) "Or select the picture in the top bar" else "Add a profile first")
+        if (s.profiles.size < com.tvhomescreen.ui.home.MaxProfiles) {
+            MenuRow("Add a profile", ctx.profiles.add, if (!canSwitch) Modifier.focusRequester(ctx.first) else Modifier, subtitle = "Then sign it in to Jellyfin")
+        }
+        MenuRow(
+            "Ask who's watching when the TV turns on",
+            { ctx.vm.setAskProfileOnWake(!s.askProfileOnWake) },
+            subtitle = "Only when there is more than one profile",
+            trailing = Trailing.Toggle(s.askProfileOnWake),
+        )
+        SectionLabel("On this TV")
+        s.profiles.forEach { p ->
+            val jf = s.dataOf(p).jellyfin
+            MenuRow(
+                p.name,
+                { ctx.profiles.manage(p.id) },
+                subtitle = listOfNotNull(
+                    "Using now".takeIf { p.id == s.activeProfileId },
+                    if (jf.isSignedIn) "Jellyfin: ${jf.userName}" else "Not signed in to Jellyfin",
+                ).joinToString(" · "),
+                trailing = Trailing.Chevron,
+            )
+        }
     }
 }
 

@@ -135,4 +135,30 @@ class LogicTest {
         assertTrue(thermostat.hasControls)
         assertEquals(listOf("off", "heat"), thermostat.attrList("hvac_modes"))
     }
+
+    @Test fun profilesKeepTheirOwnSettings() {
+        val jf = com.tvhomescreen.data.JellyfinConfig(serverUrl = "http://jf", userId = "alex", accessToken = "t1", userName = "Alex")
+        // Settings saved before profiles existed become the first profile, named after the Jellyfin user.
+        val old = LauncherSettings(favorites = listOf("a.app"), favoritesInitialized = true, jellyfin = jf, layout = LayoutStyle.MINIMAL)
+        val one = old.withDefaultProfile("p1")
+        assertEquals("Alex", one.activeProfile!!.name)
+        assertEquals(one, one.withDefaultProfile("other")) // only once
+
+        val sam = com.tvhomescreen.data.Profile("p2", "Sam", 1, com.tvhomescreen.data.ProfileData(
+            jellyfin = jf.copy(userId = "sam", accessToken = "t2", userName = "Sam"), favorites = listOf("b.app")))
+        val onSam = one.copy(profiles = one.profiles + sam).switchTo("p2")
+        assertEquals("sam", onSam.jellyfin.userId)
+        assertEquals(listOf("b.app"), onSam.favorites)
+        assertEquals(LayoutStyle.SHELF, onSam.layout)
+
+        // Changes made while Sam is active stay with Sam; Alex comes back exactly as left.
+        val back = onSam.copy(favorites = listOf("b.app", "c.app")).switchTo("p1")
+        assertEquals("alex", back.jellyfin.userId)
+        assertEquals(listOf("a.app"), back.favorites)
+        assertEquals(LayoutStyle.MINIMAL, back.layout)
+        assertEquals(listOf("b.app", "c.app"), back.dataOf(back.profiles[1]).favorites)
+        // Shared settings don't move.
+        assertEquals(back.homeAssistant, one.homeAssistant)
+        assertEquals(back, back.switchTo("missing"))
+    }
 }
