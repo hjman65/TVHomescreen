@@ -1,9 +1,13 @@
 package com.tvhomescreen.ui.home
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +19,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,7 +48,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,24 +70,48 @@ import com.tvhomescreen.data.LauncherSettings
 import com.tvhomescreen.data.Profile
 import com.tvhomescreen.data.ProfileColors
 import com.tvhomescreen.data.ProfileData
-import com.tvhomescreen.ui.common.MenuRow
+import com.tvhomescreen.data.ProfileIcon
 import com.tvhomescreen.ui.theme.TextPrimary
 import com.tvhomescreen.ui.theme.TextSecondary
 import com.tvhomescreen.ui.theme.TextTertiary
+import com.tvhomescreen.ui.common.Motion
+import com.tvhomescreen.ui.common.dialogMotion
+import com.tvhomescreen.ui.common.entrance
+import com.tvhomescreen.ui.common.rememberDialogMotion
 
-/** What a profile looks like: a colored circle with an initial, or the Jellyfin user picture. */
-data class Avatar(val name: String, val color: Int, val imageUrl: String?)
+/** What a profile looks like: a colored circle with an initial or a picture, or the Jellyfin user picture. */
+data class Avatar(val name: String, val color: Int, val imageUrl: String?, val icon: ProfileIcon = ProfileIcon.INITIAL)
 
 fun ProfileData.jellyfinPicture(): String? =
     jellyfin.takeIf { it.isSignedIn }?.let { "${it.serverUrl}/UserImage?userId=${it.userId}&fillHeight=264&quality=90" }
 
-fun LauncherSettings.avatarOf(p: Profile) = Avatar(p.name, p.color, dataOf(p).jellyfinPicture())
+/** A chosen picture wins over the Jellyfin one; the plain initial gives way to it. */
+fun LauncherSettings.avatarOf(p: Profile) =
+    Avatar(p.name, p.color, dataOf(p).jellyfinPicture().takeIf { p.icon == ProfileIcon.INITIAL }, p.icon)
 
-const val MaxProfiles = 6
+fun Profile.avatar() = Avatar(name, color, null, icon)
+
+fun profileColor(index: Int) = Color(ProfileColors[index.mod(ProfileColors.size)])
+
+val ProfileIcon.vector: ImageVector?
+    get() = when (this) {
+        ProfileIcon.INITIAL -> null
+        ProfileIcon.STAR -> Icons.Default.Star
+        ProfileIcon.HEART -> Icons.Default.Favorite
+        ProfileIcon.SMILE -> Icons.Default.Mood
+        ProfileIcon.PET -> Icons.Default.Pets
+        ProfileIcon.GAMES -> Icons.Default.SportsEsports
+        ProfileIcon.SPORTS -> Icons.Default.SportsSoccer
+        ProfileIcon.MUSIC -> Icons.Default.MusicNote
+        ProfileIcon.MOVIE -> Icons.Default.Movie
+        ProfileIcon.ROCKET -> Icons.Default.RocketLaunch
+        ProfileIcon.NATURE -> Icons.Default.Eco
+        ProfileIcon.CHILD -> Icons.Default.ChildCare
+    }
 
 @Composable
 fun ProfileAvatar(avatar: Avatar, size: Dp, modifier: Modifier = Modifier) {
-    val base = Color(ProfileColors[avatar.color.mod(ProfileColors.size)])
+    val base = profileColor(avatar.color)
     Box(
         modifier
             .size(size)
@@ -78,11 +119,16 @@ fun ProfileAvatar(avatar: Avatar, size: Dp, modifier: Modifier = Modifier) {
             .background(Brush.linearGradient(listOf(base, base.copy(red = base.red * 0.55f, green = base.green * 0.55f, blue = base.blue * 0.55f)))),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            avatar.name.trim().take(1).uppercase(),
-            style = TextStyle(fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold),
-            color = Color.White,
-        )
+        val icon = avatar.icon.vector
+        if (icon != null) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(size * 0.52f))
+        } else {
+            Text(
+                avatar.name.trim().take(1).uppercase(),
+                style = TextStyle(fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold),
+                color = Color.White,
+            )
+        }
         // The Jellyfin picture covers the initial when there is one; on any error the initial stays.
         if (avatar.imageUrl != null) {
             AsyncImage(
@@ -97,24 +143,24 @@ fun ProfileAvatar(avatar: Avatar, size: Dp, modifier: Modifier = Modifier) {
 
 /**
  * "Who's watching?": shown when the TV wakes up, and from the profile button in the top bar.
- * Back keeps the current profile.
+ * Back keeps the current profile. Profiles are added and changed in Settings, not here.
  */
 @Composable
 fun ProfilePicker(
     settings: LauncherSettings,
     onPick: (String) -> Unit,
-    onAdd: () -> Unit,
-    onManage: (Profile) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val current = remember { FocusRequester() }
+    val motion = rememberDialogMotion(onDismiss)
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = motion::dismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Box(
             Modifier
                 .fillMaxSize()
+                .dialogMotion(motion, fromScale = 1.04f)
                 .background(Brush.verticalGradient(listOf(Color(0xFF15182A), Color(0xFF07070B)))),
             contentAlignment = Alignment.Center,
         ) {
@@ -123,31 +169,27 @@ fun ProfilePicker(
                     "Who's watching?",
                     style = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.SemiBold),
                     color = TextPrimary,
+                    modifier = Modifier.entrance(rise = 16f),
                 )
                 Spacer(Modifier.height(48.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-                    settings.profiles.forEach { p ->
+                    settings.profiles.forEachIndexed { i, p ->
+                        val locked = p.id == settings.adminProfileId && settings.adminPin.isNotEmpty() && p.id != settings.activeProfileId
                         ProfileChoice(
                             label = p.name,
+                            locked = locked,
                             onClick = { onPick(p.id) },
-                            onLongClick = { onManage(p) },
                             modifier = if (p.id == settings.activeProfileId) Modifier.focusRequester(current) else Modifier,
+                            outer = Modifier.entrance(120 + i * Motion.Stagger * 2, fromScale = 0.85f),
                         ) { ProfileAvatar(settings.avatarOf(p), it) }
-                    }
-                    if (settings.profiles.size < MaxProfiles) {
-                        ProfileChoice("Add profile", onClick = onAdd, onLongClick = null) { size ->
-                            Box(
-                                Modifier.size(size).clip(CircleShape).border(BorderStroke(2.dp, Color.White.copy(alpha = 0.35f)), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Default.Add, null, tint = TextSecondary, modifier = Modifier.size(52.dp)) }
-                        }
                     }
                 }
                 Spacer(Modifier.height(56.dp))
                 Text(
-                    "Hold OK on a profile to rename it, change its color or remove it",
+                    "${settings.adminProfile?.name ?: "The admin"} can add and change profiles in Settings",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextTertiary,
+                    modifier = Modifier.entrance(300 + settings.profiles.size * Motion.Stagger * 2, rise = 8f),
                 )
             }
         }
@@ -158,18 +200,20 @@ fun ProfilePicker(
 @Composable
 private fun ProfileChoice(
     label: String,
+    locked: Boolean,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    outer: Modifier = Modifier,
     picture: @Composable (Dp) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val grow by animateFloatAsState(if (focused) 1.1f else 1f, label = "grow")
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(150.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = outer.width(150.dp)) {
         Surface(
             onClick = onClick,
-            onLongClick = onLongClick,
-            modifier = modifier.onFocusChanged { focused = it.isFocused },
+            modifier = modifier
+                .onFocusChanged { focused = it.isFocused }
+                .semantics { contentDescription = if (locked) "$label, needs a PIN" else label },
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
             colors = ClickableSurfaceDefaults.colors(
@@ -181,59 +225,87 @@ private fun ProfileChoice(
             ),
         ) { picture(132.dp) }
         Spacer(Modifier.height(20.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (focused) TextPrimary else TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.scale(grow),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.scale(grow)) {
+            if (locked) {
+                Icon(Icons.Default.Lock, null, tint = TextTertiary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (focused) TextPrimary else TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
-/** Rename, recolor or remove a profile. */
+/** Round, focusable swatches in rows of six. */
 @Composable
-fun ProfileMenuDialog(
-    profile: Profile,
-    isActive: Boolean,
-    onRename: () -> Unit,
-    onColor: (Int) -> Unit,
-    onRemove: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var confirm by remember { mutableStateOf(false) }
-    MenuDialog(profile.name, if (isActive) "Using now" else null, onDismiss) { first ->
-        MenuRow("Rename", onRename, Modifier.focusRequester(first))
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ProfileColors.forEachIndexed { i, c ->
-                Surface(
-                    onClick = { onColor(i) },
-                    modifier = Modifier.size(36.dp),
-                    shape = ClickableSurfaceDefaults.shape(CircleShape),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.2f),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = Color(c), focusedContainerColor = Color(c)),
-                    border = ClickableSurfaceDefaults.border(
-                        focusedBorder = androidx.tv.material3.Border(BorderStroke(3.dp, Color.White), shape = CircleShape),
-                    ),
-                ) {
-                    if (profile.color == i) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Check, "Current color", tint = Color.White, modifier = Modifier.size(20.dp))
+fun ProfileColorPicker(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, first: FocusRequester? = null) {
+    Column(modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ProfileColors.indices.chunked(6).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                row.forEach { i ->
+                    val c = profileColor(i)
+                    Surface(
+                        onClick = { onSelect(i) },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .then(if (i == 0 && first != null) Modifier.focusRequester(first) else Modifier)
+                            .semantics { contentDescription = "Color ${i + 1}" + if (i == selected) ", chosen" else "" },
+                        shape = ClickableSurfaceDefaults.shape(CircleShape),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.2f),
+                        colors = ClickableSurfaceDefaults.colors(containerColor = c, focusedContainerColor = c),
+                        border = ClickableSurfaceDefaults.border(
+                            focusedBorder = androidx.tv.material3.Border(BorderStroke(3.dp, Color.White), shape = CircleShape),
+                        ),
+                    ) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            i == selected,
+                            Modifier.fillMaxSize(),
+                            enter = scaleIn(Motion.soft(), initialScale = 0.3f) + fadeIn(Motion.enter(Motion.Short)),
+                            exit = scaleOut(Motion.exit(), targetScale = 0.3f) + fadeOut(Motion.exit()),
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
                         }
                     }
                 }
             }
         }
-        MenuRow(
-            if (confirm) "Select again to remove ${profile.name}" else "Remove profile",
-            { if (confirm) onRemove() else confirm = true },
-            enabled = !isActive,
-            subtitle = if (isActive) "Switch to another profile first" else "Its favorites and Jellyfin sign-in are removed from this TV",
-        )
+    }
+}
+
+/** Every picture a profile can use, drawn in the profile's color. */
+@Composable
+fun ProfileIconPicker(name: String, color: Int, selected: ProfileIcon, onSelect: (ProfileIcon) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ProfileIcon.entries.chunked(6).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { icon ->
+                    val ring by animateDpAsState(if (icon == selected) 3.dp else 0.dp, Motion.soft(), label = "ring")
+                    Surface(
+                        onClick = { onSelect(icon) },
+                        modifier = Modifier.size(48.dp).semantics {
+                            contentDescription = icon.title + if (icon == selected) ", chosen" else ""
+                        },
+                        shape = ClickableSurfaceDefaults.shape(CircleShape),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
+                        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
+                        border = ClickableSurfaceDefaults.border(
+                            border = androidx.tv.material3.Border(
+                                BorderStroke(ring, Color.White.copy(alpha = 0.85f)), shape = CircleShape,
+                            ),
+                            focusedBorder = androidx.tv.material3.Border(BorderStroke(3.dp, Color.White), shape = CircleShape),
+                        ),
+                    ) {
+                        ProfileAvatar(Avatar(name.ifBlank { "?" }, color, null, icon), 48.dp)
+                    }
+                }
+            }
+        }
     }
 }

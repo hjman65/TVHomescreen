@@ -1,5 +1,6 @@
 package com.tvhomescreen.ui.home
 
+import androidx.compose.ui.graphics.luminance
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -71,6 +72,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import com.tvhomescreen.ui.common.Motion
+import com.tvhomescreen.ui.common.FadingBackground
 import com.tvhomescreen.HomeData
 import com.tvhomescreen.data.AppInfo
 import com.tvhomescreen.data.AppRepository
@@ -146,15 +149,25 @@ fun HomeScreen(
     resetEvents: Flow<Unit>,
     actions: HomeActions,
 ) {
-    when (settings.layout) {
-        LayoutStyle.DOCK -> return DockHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
-        LayoutStyle.SIDEBAR -> return SidebarHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
-        LayoutStyle.TILES -> return TilesHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
-        LayoutStyle.SPOTLIGHT -> return SpotlightHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
-        LayoutStyle.EDITORIAL -> return EditorialHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
-        LayoutStyle.GUIDE -> return GuideHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
-        else -> Unit
+    HomeWithDrawer(actions) {
+        when (settings.layout) {
+            LayoutStyle.SPOTLIGHT -> SpotlightHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
+            LayoutStyle.EDITORIAL -> EditorialHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
+            else -> ShelfHome(settings, data, repo, movingPackage, onMovingDone, resetEvents, actions)
+        }
     }
+}
+
+@Composable
+private fun ShelfHome(
+    settings: LauncherSettings,
+    data: HomeData,
+    repo: AppRepository,
+    movingPackage: String?,
+    onMovingDone: () -> Unit,
+    resetEvents: Flow<Unit>,
+    actions: HomeActions,
+) {
     val listState = rememberLazyListState()
     val firstFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -196,31 +209,21 @@ fun HomeScreen(
 
         val atTop = focusedRow == 0
         val heroHeight by animateDpAsState(
-            targetValue = when (settings.layout) {
-                LayoutStyle.SHELF -> if (atTop) screenH * 0.47f else screenH * 0.24f
-                LayoutStyle.MINIMAL -> screenH * 0.36f
-                else -> screenH * 0.46f
-            },
+            targetValue = if (atTop) screenH * 0.47f else screenH * 0.24f,
             animationSpec = tween(350),
             label = "hero",
         )
 
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(heroHeight)) {
-                if (settings.layout == LayoutStyle.MINIMAL) {
-                    MinimalHeader(settings.showClock, Modifier.align(Alignment.BottomStart))
-                } else {
-                    Hero(
-                        item = heroItem,
-                        label = heroLabel,
-                        expanded = settings.layout == LayoutStyle.CINEMATIC || atTop,
-                        modifier = Modifier.align(Alignment.BottomStart),
-                    )
-                }
+                Hero(
+                    item = heroItem,
+                    label = heroLabel,
+                    expanded = atTop,
+                    modifier = Modifier.align(Alignment.BottomStart),
+                )
                 TopBar(
-                    showClock = settings.showClock && settings.layout != LayoutStyle.MINIMAL,
-                    onAllApps = { actions.openAllApps(false) },
-                    onSettings = actions::openSettings,
+                    showClock = settings.showClock,
                     modifier = Modifier.align(Alignment.TopEnd),
                     weather = data.weather?.takeIf { settings.weather.show },
                     actions = actions,
@@ -239,7 +242,7 @@ fun HomeScreen(
                         focusedMediaSection = section
                     }
                     val requester = if (index == 0) firstFocus else null
-                    when (row) {
+                    Box(Modifier.animateItem()) { when (row) {
                         is HomeRow.Favorites -> FavoritesRow(
                             apps = row.apps,
                             settings = settings,
@@ -271,7 +274,7 @@ fun HomeScreen(
                             actions = actions,
                             onFocused = { onRowFocused(null, null) },
                         )
-                    }
+                    } }
                 }
             }
         }
@@ -341,8 +344,9 @@ internal fun buildRows(
 @Composable
 internal fun HomeBackground(settings: LauncherSettings, backdrop: String?, weather: Weather? = null) {
     val sky = weather?.takeIf { settings.weather.background }
-    Box(Modifier.fillMaxSize().background(sky?.skyBrush() ?: settings.wallpaper.brush())) {
-        if (settings.mediaBackdrops && settings.layout != LayoutStyle.MINIMAL && settings.layout != LayoutStyle.TILES) {
+    Box(Modifier.fillMaxSize()) {
+        FadingBackground(sky?.skyBrush() ?: settings.wallpaper.brush(), Modifier.matchParentSize())
+        if (settings.mediaBackdrops) {
             Crossfade(targetState = backdrop, animationSpec = tween(700), label = "backdrop") { url ->
                 if (url != null) {
                     AsyncImage(
@@ -477,31 +481,10 @@ internal fun Greeting() {
     )
 }
 
-@Composable
-internal fun MinimalHeader(showClock: Boolean, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val now = rememberNow()
-    Column(modifier.padding(start = EdgePadding, bottom = 24.dp)) {
-        if (showClock) {
-            Text(
-                DateFormat.getTimeFormat(context).format(Date(now)),
-                style = MaterialTheme.typography.displayMedium.copy(fontSize = MaterialTheme.typography.displayMedium.fontSize * 1.6f),
-                color = TextPrimary,
-            )
-        }
-        Text(
-            greetingFor(now) + " · " + DateFormat.format("EEEE, MMMM d", Date(now)),
-            style = MaterialTheme.typography.titleMedium,
-            color = TextSecondary,
-        )
-    }
-}
-
+/** The weather and clock, top right. Everything else lives in the side drawer (Drawer.kt). */
 @Composable
 internal fun TopBar(
     showClock: Boolean,
-    onAllApps: () -> Unit,
-    onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     weather: Weather? = null,
     actions: HomeActions? = null,
@@ -514,8 +497,8 @@ internal fun TopBar(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (showClock || weather != null) {
-            // Weather and time share one glass pill, split by a thin divider.
-            // With weather showing it can be selected to open the forecast.
+            // Weather and time sit on their own, split by a thin divider. With weather showing they can
+            // be selected to open the forecast, and only then a white pill appears around them.
             Surface(
                 onClick = { actions?.openForecast() },
                 enabled = weather != null && actions != null,
@@ -523,91 +506,41 @@ internal fun TopBar(
                 shape = ClickableSurfaceDefaults.shape(CircleShape),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = GlassFill,
+                    containerColor = Color.Transparent,
                     contentColor = Color.White,
                     focusedContainerColor = Color.White,
                     focusedContentColor = Color.Black,
-                    disabledContainerColor = GlassFill,
+                    disabledContainerColor = Color.Transparent,
                     disabledContentColor = Color.White,
-                ),
-                border = ClickableSurfaceDefaults.border(
-                    border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, GlassEdge), shape = CircleShape),
-                    focusedBorder = androidx.tv.material3.Border.None,
-                    disabledBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, GlassEdge), shape = CircleShape),
                 ),
             ) {
                 Row(Modifier.fillMaxHeight().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (weather != null) WeatherChip(weather)
                     if (weather != null && showClock) {
-                        Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(18.dp).background(LocalContentColor.current.copy(alpha = 0.25f)))
+                        Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(18.dp).background(LocalContentColor.current.copy(alpha = 0.4f)))
                     }
                     if (showClock) {
-                        Text(DateFormat.getTimeFormat(context).format(Date(now)), style = BarText)
+                        Text(DateFormat.getTimeFormat(context).format(Date(now)), style = barText())
                     }
                 }
             }
         }
-        actions?.profileAvatar?.let { avatar -> ProfileButton(avatar) { actions.openProfiles() } }
-        BarButton(Icons.Default.Apps, "All apps", onAllApps)
-        BarButton(Icons.Default.Settings, if (actions?.updateAvailable == true) "Settings, update available" else "Settings", onSettings, badge = actions?.updateAvailable == true)
     }
 }
 
 private val BarHeight = 44.dp
-private val GlassFill = Color.Black.copy(alpha = 0.30f)
-private val GlassEdge = Color.White.copy(alpha = 0.14f)
 internal val BarText = androidx.compose.ui.text.TextStyle(
     fontSize = 18.sp,
     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
     fontFeatureSettings = "tnum",
 )
+private val BarTextOnImage = BarText.copy(
+    shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.45f), androidx.compose.ui.geometry.Offset(0f, 1f), 10f),
+)
 
-/** The current profile's picture; selecting it opens "Who's watching?". */
+/** The weather and clock text. White text straight on the background gets a soft shadow so it reads on any picture. */
 @Composable
-internal fun ProfileButton(avatar: Avatar, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(BarHeight),
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = GlassFill, focusedContainerColor = Color.White),
-        border = ClickableSurfaceDefaults.border(
-            border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, GlassEdge), shape = CircleShape),
-            focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, Color.White), shape = CircleShape),
-        ),
-    ) {
-        ProfileAvatar(avatar, BarHeight, Modifier.semantics { contentDescription = "Profile: ${avatar.name}. Switch profile" })
-    }
-}
-
-/** Round glass button that turns solid white when highlighted. */
-@Composable
-internal fun BarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit, badge: Boolean = false) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(BarHeight),
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = GlassFill,
-            contentColor = Color.White,
-            focusedContainerColor = Color.White,
-            focusedContentColor = Color.Black,
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(1.dp, GlassEdge), shape = CircleShape),
-            focusedBorder = androidx.tv.material3.Border.None,
-        ),
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, modifier = Modifier.size(22.dp))
-            if (badge) {
-                // Small dot: an update is waiting in Settings › About.
-                Box(Modifier.align(Alignment.TopEnd).offset(x = (-7).dp, y = 7.dp).size(10.dp).clip(CircleShape).background(Color(0xFF4CD964)))
-            }
-        }
-    }
-}
+internal fun barText() = if (LocalContentColor.current.luminance() > 0.5f) BarTextOnImage else BarText
 
 @Composable
 internal fun RowTitle(title: String, message: String? = null) {
@@ -656,6 +589,7 @@ internal fun FavoritesRow(
                 onLongClick = { if (!moving) actions.showAppMenu(app) },
                 onFocused = onFocused,
                 modifier = Modifier
+                    .animateItem()
                     .maybeFocus(firstFocus, index == 0)
                     .moveKeys(moving, app.packageName, actions, onMovingDone),
             )
@@ -788,7 +722,7 @@ internal fun LazyListScope.homeRows(
 ) {
     itemsIndexed(rows, key = { _, r -> r.key }) { index, row ->
         val requester = if (index == 0) firstFocus else null
-        when (row) {
+        Box(Modifier.animateItem()) { when (row) {
             is HomeRow.Favorites -> FavoritesRow(
                 apps = row.apps, settings = settings, repo = repo, movingPackage = movingPackage,
                 firstFocus = requester, actions = actions, onMovingDone = onMovingDone,
@@ -798,6 +732,6 @@ internal fun LazyListScope.homeRows(
             is HomeRow.Message -> RowTitle(row.type.title, row.text)
             is HomeRow.Home -> HomeAssistantRow(row.entities, requester, actions) { onRowFocused(index, null, null) }
             is HomeRow.AppGrid -> AppGridRow(row, settings, repo, requester, actions) { onRowFocused(index, null, null) }
-        }
+        } }
     }
 }

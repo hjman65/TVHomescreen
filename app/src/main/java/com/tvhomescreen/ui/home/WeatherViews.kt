@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.tvhomescreen.ui.common.Motion
 import com.tvhomescreen.ui.theme.TextPrimary
 import com.tvhomescreen.weather.Weather
 import com.tvhomescreen.weather.WeatherKind
@@ -77,8 +78,14 @@ internal fun WeatherChip(weather: Weather, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(weather.icon(), contentDescription = weather.description, modifier = Modifier.size(22.dp))
-        weather.temperature?.let { Text("$it°", style = BarText) }
+        androidx.compose.animation.Crossfade(weather.icon(), animationSpec = androidx.compose.animation.core.tween(Motion.Medium), label = "wxIcon") {
+            Icon(it, contentDescription = weather.description, modifier = Modifier.size(22.dp))
+        }
+        weather.temperature?.let { t ->
+            androidx.compose.animation.AnimatedContent(t, transitionSpec = { with(Motion) { valueTransform() } }, label = "temp") {
+                Text("$it°", style = barText())
+            }
+        }
     }
 }
 

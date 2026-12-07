@@ -8,6 +8,13 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -91,7 +98,7 @@ fun MenuRow(
                 Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(14.dp))
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).smoothSize()) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (subtitle != null) {
                     Text(
@@ -117,19 +124,26 @@ private fun TrailingContent(trailing: Trailing) {
     when (trailing) {
         Trailing.None -> Unit
         Trailing.Chevron -> Icon(Icons.Default.ChevronRight, null, modifier = Modifier.size(20.dp))
-        is Trailing.Value -> Text(
+        is Trailing.Value -> AnimatedContent(
             trailing.text,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 160.dp),
-            color = content.copy(alpha = 0.7f),
-        )
+            transitionSpec = { with(Motion) { valueTransform() }.using(SizeTransform(clip = false)) },
+            contentAlignment = Alignment.CenterEnd,
+            label = "value",
+        ) { text ->
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp),
+                color = content.copy(alpha = 0.7f),
+            )
+        }
         is Trailing.Toggle -> {
             val on = trailing.on
             val activeTrack = if (accent == Color.White) Color(0xFF34C759) else accent
-            val track by animateColorAsState(if (on) activeTrack else content.copy(alpha = 0.25f), label = "track")
-            val knobX by animateDpAsState(if (on) 18.dp else 2.dp, label = "knob")
+            val track by animateColorAsState(if (on) activeTrack else content.copy(alpha = 0.25f), Motion.move(), label = "track")
+            val knobX by animateDpAsState(if (on) 18.dp else 2.dp, Motion.soft(), label = "knob")
             Box(Modifier.width(42.dp).height(26.dp).clip(CircleShape).background(track)) {
                 Box(
                     Modifier
@@ -140,27 +154,22 @@ private fun TrailingContent(trailing: Trailing) {
                 )
             }
         }
-        is Trailing.Radio -> {
-            Box(
-                Modifier.size(22.dp).clip(CircleShape)
-                    .background(if (trailing.selected) accentOrBlue(accent) else content.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (trailing.selected) {
-                    Icon(Icons.Default.Check, null, tint = accentOrBlue(accent).onAccent(), modifier = Modifier.size(15.dp))
-                }
-            }
-        }
-        is Trailing.Check -> {
-            Box(
-                Modifier.size(22.dp).clip(RoundedCornerShape(6.dp))
-                    .background(if (trailing.checked) accentOrBlue(accent) else content.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (trailing.checked) {
-                    Icon(Icons.Default.Check, null, tint = accentOrBlue(accent).onAccent(), modifier = Modifier.size(15.dp))
-                }
-            }
+        is Trailing.Radio -> SelectMark(trailing.selected, CircleShape, accent, content)
+        is Trailing.Check -> SelectMark(trailing.checked, RoundedCornerShape(6.dp), accent, content)
+    }
+}
+
+/** The filled circle or box with a tick: the fill eases in and the tick pops. */
+@Composable
+private fun SelectMark(on: Boolean, shape: androidx.compose.ui.graphics.Shape, accent: Color, content: Color) {
+    val fill by animateColorAsState(if (on) accentOrBlue(accent) else content.copy(alpha = 0.2f), Motion.move(), label = "fill")
+    Box(Modifier.size(22.dp).clip(shape).background(fill), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(
+            on,
+            enter = scaleIn(Motion.soft(), initialScale = 0.3f) + fadeIn(Motion.enter(Motion.Short)),
+            exit = scaleOut(Motion.exit(), targetScale = 0.3f) + fadeOut(Motion.exit()),
+        ) {
+            Icon(Icons.Default.Check, null, tint = accentOrBlue(accent).onAccent(), modifier = Modifier.size(15.dp))
         }
     }
 }
@@ -198,13 +207,16 @@ fun promptText(
     hint: String = "",
     password: Boolean = false,
     name: Boolean = false,
+    number: Boolean = false,
     onResult: (String) -> Unit,
 ) {
     val input = EditText(context).apply {
         setText(initial)
         this.hint = hint
         setSingleLine()
-        inputType = if (name) {
+        inputType = if (number) {
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        } else if (name) {
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS
         } else if (password) {
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD

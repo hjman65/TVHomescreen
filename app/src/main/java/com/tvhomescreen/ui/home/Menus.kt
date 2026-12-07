@@ -30,6 +30,8 @@ import androidx.tv.material3.Text
 import com.tvhomescreen.data.AppInfo
 import com.tvhomescreen.jellyfin.MediaItem
 import com.tvhomescreen.ui.common.MenuRow
+import com.tvhomescreen.ui.common.dialogMotion
+import com.tvhomescreen.ui.common.rememberDialogMotion
 import com.tvhomescreen.ui.theme.Surface1
 import com.tvhomescreen.ui.theme.TextSecondary
 
@@ -38,10 +40,12 @@ enum class AppAction { OPEN, TOGGLE_FAVORITE, MOVE, TOGGLE_HIDDEN, INFO, UNINSTA
 @Composable
 internal fun MenuDialog(title: String, subtitle: String?, onDismiss: () -> Unit, content: @Composable (FocusRequester) -> Unit) {
     val first = remember { FocusRequester() }
-    Dialog(onDismissRequest = onDismiss) {
+    val motion = rememberDialogMotion(onDismiss)
+    Dialog(onDismissRequest = motion::dismiss) {
         Column(
             Modifier
                 .width(380.dp)
+                .dialogMotion(motion)
                 .clip(RoundedCornerShape(24.dp))
                 .background(Surface1)
                 .padding(16.dp),

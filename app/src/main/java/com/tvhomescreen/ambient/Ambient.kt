@@ -35,6 +35,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import com.tvhomescreen.ui.common.FadingBackground
+import com.tvhomescreen.ui.common.entrance
 import com.tvhomescreen.HomeData
 import com.tvhomescreen.LauncherApp
 import com.tvhomescreen.data.LauncherSettings
@@ -79,7 +81,7 @@ fun AmbientScreen(settings: LauncherSettings, weather: Weather?, backdrops: List
     val current = slides.getOrNull(index % slides.size.coerceAtLeast(1))
 
     Box(modifier.fillMaxSize().background(Color.Black)) {
-        Box(Modifier.fillMaxSize().background(sky?.skyBrush() ?: settings.wallpaper.brush()))
+        FadingBackground(sky?.skyBrush() ?: settings.wallpaper.brush(), Modifier.fillMaxSize(), durationMs = 1_500)
         Crossfade(targetState = current, animationSpec = tween(1_500), label = "slide") { item ->
             if (item != null) {
                 // A slow push-in on each picture (the "Ken Burns" effect).
@@ -107,7 +109,8 @@ fun AmbientScreen(settings: LauncherSettings, weather: Weather?, backdrops: List
         val shiftY = ((minute * 5) % 7 - 3) * 3
         val context = LocalContext.current
         Column(
-            Modifier.align(Alignment.BottomStart).padding(start = 64.dp, bottom = 56.dp).offset(shiftX.dp, shiftY.dp),
+            Modifier.align(Alignment.BottomStart).padding(start = 64.dp, bottom = 56.dp).offset(shiftX.dp, shiftY.dp)
+                .entrance(500, rise = 32f),
         ) {
             Text(
                 DateFormat.getTimeFormat(context).format(Date(now)),
@@ -132,7 +135,8 @@ fun AmbientScreen(settings: LauncherSettings, weather: Weather?, backdrops: List
                 current.title,
                 style = MaterialTheme.typography.titleSmall,
                 color = TextSecondary,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 60.dp).offset(shiftX.dp, shiftY.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 60.dp).offset(shiftX.dp, shiftY.dp)
+                    .entrance(900, rise = 0f, shiftX = 24f),
             )
         }
     }

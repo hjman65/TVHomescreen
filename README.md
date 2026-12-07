@@ -6,32 +6,33 @@ A clean, ad-free home screen for Android TV / Google TV. Your apps come first, y
 
 ## Features
 
-- **Apps up front.** A favorites row you can reorder, plus an All apps grid. Hold OK on any app to add it to favorites, move it, hide it, open App info or uninstall it.
-- **Three layouts.** Switch between them in Settings → Appearance. The settings panel slides over the right side of the screen, so you see each change behind it straight away.
+- **Apps up front.** A favorites row you can reorder, plus an All apps grid. All apps, Settings and the profile switcher live in a side menu: press Left past the leftmost item to open it. Hold OK on any app to add it to favorites, move it, hide it, open App info or uninstall it.
+- **Three layouts.** Each person picks their own in Settings → Appearance. The settings panel slides over the right side of the screen, so you see each change behind it straight away.
   - **Shelf** is inspired by Apple TV. A featured shelf sits at the top and folds away as you scroll down.
-  - **Cinematic** is Projectivy-style. Full-screen artwork follows whatever you highlight.
-  - **Minimal** shows a big clock and your apps on a calm gradient.
+  - **Spotlight** is one big carousel in the middle of the screen. Up and down switch between Apps, Watch and Home.
+  - **Editorial** is a newspaper front page: the show you're watching is the headline, and apps and devices are a typeset list.
 - **Styling options.** Six wallpapers, six accent colors, three tile sizes, app names (always / when highlighted / never), clock on or off, and Jellyfin artwork as the background on or off.
 - **Jellyfin rows.** Continue watching, Next up and Recently added.
   - In **Wholphin**, selecting an item jumps straight into playback (resuming where you left off). Hold OK to open the details page instead. Recently added opens details by default.
   - Sign in with **Quick Connect** (approve the TV from your phone) or with a username and password.
 - **Home Assistant row.** Pick the lights, switches, scenes, scripts, covers, locks, media players and sensors to show. Select a tile to toggle or run it. Hold OK on a dimmable light to set its brightness, and select a thermostat to change its target temperature and mode. States refresh every 15 seconds while the home screen is visible.
-- **Profiles.** "Who's watching?" appears when the TV wakes up, and from the picture in the top bar. Each profile signs in to its own Jellyfin account, so Continue watching and Next up are its own, and keeps its own favorite apps, hidden apps, layout and colors. Home Assistant, weather and the screensaver are shared.
+- **First-launch setup.** A new install starts with no profiles. Setup walks you through adding everyone (name, color and picture), choosing the admin and an optional admin PIN, the starting look, the weather town and the screensaver.
+- **Profiles.** "Who's watching?" appears when the TV wakes up, and from the side menu (press Left past the leftmost item on the home screen). Each profile signs in to its own Jellyfin account, so Continue watching and Next up are its own, and keeps its own favorite apps, hidden apps, layout, colors, weather display and screensaver. Only the admin adds or removes profiles and changes what everyone shares: Home Assistant, the weather location and updates. The admin can also turn settings off for a profile, for example for kids.
 - **Movie mode.** Choose a Home Assistant scene or script to run when you play something from the home screen (dim the lights), and another for when you come back.
-- **Weather.** The temperature sits in the top bar next to the clock, and the background follows the real sky: sun, clouds, fog, rain, snow and storms, by day and night. Select it for the next hours and days. It uses Open-Meteo for your town (no account needed) or your Home Assistant weather entity.
+- **Weather.** The temperature sits top right next to the clock, and the background follows the real sky: sun, clouds, fog, rain, snow and storms, by day and night. Select it for the next hours and days. It uses Open-Meteo for your town (no account needed) or your Home Assistant weather entity.
 - **Screensaver.** After a few idle minutes the home screen fades to a big clock over the weather and slowly drifting artwork from Jellyfin. Any button brings you back. It can also be the TV's system screensaver (Settings → Screensaver), though Google TV may hide that option.
-- **Updates from GitHub.** The app checks the repo's latest release twice a day. When there is one, a dot appears on the Settings button and Settings → About installs it.
+- **Updates from GitHub.** The app checks the repo's latest release twice a day. When there is one, a green dot appears on the side menu handle and next to Settings in the side menu, and Settings → About installs it.
 - **Set up from your phone.** Settings shows a QR code. Scan it and type server addresses, passwords and the Home Assistant token on your phone instead of with the remote. This mini web page only works on your local network, only while that settings page is open, and only with the one-time key in the QR code.
 - **Choose your rows.** Turn each row on or off and put them in any order.
 - **No ads, no tracking, no accounts.** The app only talks to your own Jellyfin and Home Assistant servers, Open-Meteo for the weather and GitHub for updates.
 
-| Shelf, scrolled | Cinematic | Minimal |
+| Shelf, scrolled | Spotlight | Editorial |
 |---|---|---|
-| ![](docs/screenshots/2_shelf_continue_watching.png) | ![](docs/screenshots/3_cinematic.png) | ![](docs/screenshots/4_minimal.png) |
+| ![](docs/screenshots/2_shelf_continue_watching.png) | ![](docs/screenshots/3_spotlight.png) | ![](docs/screenshots/4_editorial.png) |
 
-| Home Assistant + All apps | Settings panel |
-|---|---|
-| ![](docs/screenshots/5_home_assistant.png) | ![](docs/screenshots/6_settings.png) |
+| Side menu | Home Assistant + All apps | Settings panel |
+|---|---|---|
+| ![](docs/screenshots/7_drawer.png) | ![](docs/screenshots/5_home_assistant.png) | ![](docs/screenshots/6_settings.png) |
 
 *The screenshots are rendered from the real UI with sample data. The artwork and app tiles are placeholders.*
 

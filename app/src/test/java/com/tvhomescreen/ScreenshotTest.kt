@@ -248,20 +248,6 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage(File(outDir, "2_shelf_continue_watching.png").path)
     }
 
-    @Test fun cinematic_media() {
-        rule.setContent { Home(sampleSettings(LayoutStyle.CINEMATIC, Wallpaper.AURORA)) }
-        settle(); down(1)
-        rule.onRoot().performKeyInput { pressKey(Key.DirectionRight) }
-        settle()
-        rule.onRoot().captureRoboImage(File(outDir, "3_cinematic.png").path)
-    }
-
-    @Test fun minimal() {
-        rule.setContent { Home(sampleSettings(LayoutStyle.MINIMAL, Wallpaper.AURORA)) }
-        settle()
-        rule.onRoot().captureRoboImage(File(outDir, "4_minimal.png").path)
-    }
-
     @Test fun home_assistant_row() {
         rule.setContent { Home(sampleSettings(LayoutStyle.SHELF, Wallpaper.OCEAN)) }
         settle(); down(4); settle()
@@ -277,25 +263,6 @@ class ScreenshotTest {
 
     private fun shot(name: String) = rule.onRoot().captureRoboImage(File(outDir, "$name.png").path)
 
-    @Test fun dock() {
-        rule.setContent { Home(sampleSettings(LayoutStyle.DOCK)) }
-        settle(); shot("7_dock_apps")
-        press(Key.DirectionUp); press(Key.DirectionRight); settle(); shot("8_dock_media")
-    }
-
-    @Test fun sidebar() {
-        rule.setContent { Home(sampleSettings(LayoutStyle.SIDEBAR, Wallpaper.GRAPHITE)) }
-        settle(); shot("9_sidebar_home")
-        press(Key.DirectionLeft); press(Key.DirectionDown); settle(); shot("10_sidebar_rail")
-        press(Key.DirectionRight); settle(); shot("11_sidebar_watch")
-    }
-
-    @Test fun tiles() {
-        rule.setContent { Home(sampleSettings(LayoutStyle.TILES, Wallpaper.MIDNIGHT)) }
-        settle(); shot("12_tiles")
-        press(Key.DirectionDown, 2); settle(); shot("13_tiles_scrolled")
-    }
-
     @Test fun spotlight() {
         rule.setContent { Home(sampleSettings(LayoutStyle.SPOTLIGHT, Wallpaper.OCEAN)) }
         settle(); press(Key.DirectionRight); settle(); shot("14_spotlight_apps")
@@ -307,12 +274,6 @@ class ScreenshotTest {
         rule.setContent { Home(sampleSettings(LayoutStyle.EDITORIAL)) }
         settle(); shot("17_editorial")
         press(Key.DirectionLeft); settle(); shot("18_editorial_lead")
-    }
-
-    @Test fun guide() {
-        rule.setContent { Home(sampleSettings(LayoutStyle.GUIDE)) }
-        settle(); shot("19_guide_apps")
-        press(Key.DirectionDown); press(Key.DirectionRight); settle(); shot("20_guide_continue")
     }
 
     private fun weatherShot(name: String, weather: Weather, backdrops: Boolean) {
@@ -406,7 +367,7 @@ class ScreenshotTest {
     private fun withProfiles(s: LauncherSettings) = s.withDefaultProfile("p1").let { one ->
         one.copy(profiles = one.profiles.map { it.copy(name = "Alex") } + listOf(
             com.tvhomescreen.data.Profile("p2", "Sam", 1),
-            com.tvhomescreen.data.Profile("p3", "Kids", 2),
+            com.tvhomescreen.data.Profile("p3", "Kids", 2, icon = com.tvhomescreen.data.ProfileIcon.CHILD),
         ))
     }
 
@@ -414,23 +375,70 @@ class ScreenshotTest {
         val settings = withProfiles(sampleSettings(LayoutStyle.SHELF))
         rule.setContent {
             LauncherTheme(settings.accent) {
-                com.tvhomescreen.ui.home.ProfilePicker(settings, {}, {}, {}, {})
+                com.tvhomescreen.ui.home.ProfilePicker(settings, {}, {})
             }
         }
         settle()
         captureScreenRoboImage(File(outDir, "28_profiles.png").path)
     }
 
-    @Test fun profile_button() {
+    @Test fun drawer() {
         val settings = withProfiles(sampleSettings(LayoutStyle.SHELF))
+        var settingsOpened = 0
         val actions = object : HomeActions by noActions {
             override val profileAvatar get() = com.tvhomescreen.ui.home.Avatar("Alex", 0, null)
+            override val updateAvailable get() = true
+            override fun openSettings() { settingsOpened++ }
         }
         rule.setContent {
             LauncherTheme(settings.accent) {
                 HomeScreen(settings, sampleData(WeatherClient.fromWmo(2, isNight = false, temperature = 14)), repo, null, {}, emptyFlow(), actions)
             }
         }
-        settle(); press(Key.DirectionUp); settle(); shot("29_profile_button")
+        settle(); shot("29_top_bar")
+        // Left from the first app: nothing further left, so the drawer opens.
+        press(Key.DirectionLeft); settle(); shot("29b_drawer")
+        // Right closes it and the first app is highlighted again.
+        press(Key.DirectionRight); settle(); shot("29c_drawer_closed")
+        // Open again, go down to Settings and pick it.
+        press(Key.DirectionLeft); press(Key.DirectionDown, 2); press(Key.DirectionCenter); settle()
+        org.junit.Assert.assertEquals(1, settingsOpened)
     }
+
+    private fun setupShot(name: String, keys: List<Key> = emptyList(), fresh: Boolean = false) {
+        val vm = LauncherViewModel(ctx)
+        val settings = if (fresh) sampleSettings(LayoutStyle.SHELF).copy(setupDone = false)
+            else withProfiles(sampleSettings(LayoutStyle.SHELF)).copy(setupDone = false)
+        rule.setContent {
+            LauncherTheme(settings.accent) { com.tvhomescreen.ui.setup.SetupScreen(vm, settings, onSignInJellyfin = {}) }
+        }
+        settle()
+        keys.forEach { press(it); settle() }
+        shot(name)
+    }
+
+    @Test fun setup_welcome() = setupShot("30_setup_welcome")
+    @Test fun setup_fresh_people() = setupShot("30b_setup_fresh_people", listOf(Key.Enter), fresh = true)
+    @Test fun setup_people() = setupShot("31_setup_people", listOf(Key.Enter))
+    @Test fun setup_edit_person() = setupShot("32_setup_edit_person", listOf(Key.Enter, Key.DirectionDown, Key.Enter))
+    @Test fun setup_admin() = setupShot("33_setup_admin", listOf(Key.Enter, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.Enter))
+
+    private fun settingsShot(name: String, keys: List<Key>) {
+        val vm = LauncherViewModel(ctx)
+        val settings = withProfiles(sampleSettings(LayoutStyle.SHELF)).copy(adminPin = "1234")
+        rule.setContent {
+            LauncherTheme(settings.accent) {
+                HomeScreen(settings, sampleData(), repo, null, {}, emptyFlow(), noActions)
+                SettingsPanel(vm, settings, sampleData(), onClose = {}, onPickFavorites = {})
+            }
+        }
+        settle()
+        keys.forEach { k -> rule.onAllNodes(androidx.compose.ui.test.isRoot())[1].performKeyInput { pressKey(k) }; rule.mainClock.advanceTimeBy(600); settle() }
+        captureScreenRoboImage(File(outDir, "$name.png").path)
+    }
+
+    private val down8 = List(8) { Key.DirectionDown }
+    @Test fun settings_main_profiles() = settingsShot("34_settings_profiles", down8)
+    @Test fun settings_admin() = settingsShot("35_settings_admin", down8 + Key.Enter)
+    @Test fun settings_edit_profile() = settingsShot("36_settings_edit_profile", listOf(Key.Enter))
 }

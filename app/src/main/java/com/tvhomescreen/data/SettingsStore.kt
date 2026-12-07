@@ -21,6 +21,9 @@ val AppJson = Json {
     explicitNulls = false
 }
 
+/** A brand-new install: nothing saved yet, so the first-launch setup runs. */
+private val Fresh = LauncherSettings(setupDone = false)
+
 /** Persists all launcher settings as a single JSON document. */
 class SettingsStore(private val context: Context, scope: CoroutineScope) {
 
@@ -28,7 +31,7 @@ class SettingsStore(private val context: Context, scope: CoroutineScope) {
         .map { prefs ->
             prefs[SETTINGS_KEY]?.let { raw ->
                 runCatching { AppJson.decodeFromString<LauncherSettings>(raw) }.getOrNull()
-            } ?: LauncherSettings()
+            } ?: Fresh
         }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -36,7 +39,7 @@ class SettingsStore(private val context: Context, scope: CoroutineScope) {
         context.dataStore.edit { prefs ->
             val current = prefs[SETTINGS_KEY]?.let {
                 runCatching { AppJson.decodeFromString<LauncherSettings>(it) }.getOrNull()
-            } ?: LauncherSettings()
+            } ?: Fresh
             prefs[SETTINGS_KEY] = AppJson.encodeToString(LauncherSettings.serializer(), transform(current))
         }
     }

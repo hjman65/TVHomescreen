@@ -12,6 +12,9 @@ import com.tvhomescreen.data.LauncherSettings
 import com.tvhomescreen.data.Profile
 import com.tvhomescreen.data.ProfileColors
 import com.tvhomescreen.data.ProfileData
+import com.tvhomescreen.data.ProfileIcon
+import com.tvhomescreen.data.MaxProfiles
+import com.tvhomescreen.data.SetupLook
 import com.tvhomescreen.homeassistant.HaEntity
 import com.tvhomescreen.homeassistant.HomeAssistantClient
 import com.tvhomescreen.jellyfin.AuthResult
@@ -89,9 +92,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             // Settings from before profiles become the first profile.
-            store.update { it.withDefaultProfile(UUID.randomUUID().toString()) }
+            // A new install gets no profile here: the first-launch setup creates them.
+            store.update { if (it.setupDone) it.withDefaultProfile(UUID.randomUUID().toString()) else it }
             val s = currentSettings()
-            if (s.askProfileOnWake && s.profiles.size > 1) _profilePicker.value = true
+            if (s.setupDone && s.askProfileOnWake && s.profiles.size > 1) _profilePicker.value = true
         }
         reloadApps()
         viewModelScope.launch {
@@ -435,7 +439,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         screenWasOff = false
         viewModelScope.launch {
             val s = currentSettings()
-            if (s.askProfileOnWake && s.profiles.size > 1) showProfilePicker()
+            if (s.setupDone && s.askProfileOnWake && s.profiles.size > 1) showProfilePicker()
         }
     }
 
@@ -455,34 +459,79 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Creates a profile that shares the current Jellyfin server (but not the sign-in) and switches to it. */
-    suspend fun addProfile(name: String): String {
-        val id = UUID.randomUUID().toString()
-        val s = currentSettings()
+    /** A new profile shares the Jellyfin server (but not the sign-in) and starts with the admin's look. */
+    fun newProfile(s: LauncherSettings, name: String, color: Int? = null, icon: ProfileIcon = ProfileIcon.INITIAL): Profile {
         val jf = s.jellyfin
         val used = s.profiles.map { it.color }.toSet()
-        val color = ProfileColors.indices.firstOrNull { it !in used } ?: (s.profiles.size % ProfileColors.size)
-        val profile = Profile(id, name.trim().ifBlank { "Profile ${s.profiles.size + 1}" }, color,
-            ProfileData(jellyfin = JellyfinConfig(serverUrl = jf.serverUrl, serverName = jf.serverName, serverId = jf.serverId, player = jf.player)))
-        store.update { it.copy(profiles = it.profiles + profile) }
-        switchProfile(id)
-        return id
+        val look = s.adminProfile?.let { s.dataOf(it) } ?: s.snapshot()
+        return Profile(
+            id = UUID.randomUUID().toString(),
+            name = name.trim().ifBlank { "Profile ${s.profiles.size + 1}" },
+            color = color ?: ProfileColors.indices.firstOrNull { it !in used } ?: (s.profiles.size % ProfileColors.size),
+            icon = icon,
+            data = ProfileData(
+                layout = look.layout, wallpaper = look.wallpaper, accent = look.accent, tempUnit = look.tempUnit,
+                jellyfin = JellyfinConfig(serverUrl = jf.serverUrl, serverName = jf.serverName, serverId = jf.serverId, player = jf.player),
+            ),
+        )
     }
 
-    fun renameProfile(id: String, name: String) {
-        if (name.isBlank()) return
-        updateSettings { s -> s.copy(profiles = s.profiles.map { if (it.id == id) it.copy(name = name.trim()) else it }) }
+    /** Adds a profile from the admin settings. It isn't switched to. */
+    fun addProfile(profile: Profile) = updateSettings { s ->
+        if (!s.isAdmin || s.profiles.size >= MaxProfiles) s else s.copy(profiles = s.profiles + profile)
     }
 
-    fun setProfileColor(id: String, color: Int) =
-        updateSettings { s -> s.copy(profiles = s.profiles.map { if (it.id == id) it.copy(color = color) else it }) }
+    /** Name, picture and color: anyone may change their own, the admin anyone's. */
+    fun editProfile(id: String, transform: (Profile) -> Profile) = updateSettings { s ->
+        if (!s.isAdmin && id != s.activeProfileId) s
+        else s.updateProfile(id) { old -> transform(old).let { if (it.name.isBlank()) it.copy(name = old.name) else it.copy(name = it.name.trim()) } }
+    }
 
-    /** Removes a profile that isn't the one in use. */
+    /** Admin only: whether another profile may open the settings. */
+    fun setCanChangeSettings(id: String, allowed: Boolean) = updateSettings { s ->
+        if (!s.isAdmin) s else s.updateProfile(id) { it.copy(canChangeSettings = allowed) }
+    }
+
+    /** Admin only: removes a profile other than the admin's and the one in use. */
     fun removeProfile(id: String) = updateSettings { s ->
-        if (id == s.activeProfileId) s else s.copy(profiles = s.profiles.filterNot { it.id == id })
+        if (!s.isAdmin || id == s.activeProfileId || id == s.adminProfileId) s
+        else s.copy(profiles = s.profiles.filterNot { it.id == id })
     }
+
+    /** Admin only: hands the admin role to another profile. */
+    fun makeAdmin(id: String) = updateSettings { s ->
+        if (!s.isAdmin || s.profiles.none { it.id == id }) s else s.copy(adminProfileId = id, adminPin = "")
+    }
+
+    fun setAdminPin(pin: String) = updateSettings { s -> if (!s.isAdmin) s else s.copy(adminPin = pin) }
 
     fun setAskProfileOnWake(ask: Boolean) = updateSettings { it.copy(askProfileOnWake = ask) }
+
+    /** Admin only: shows the first-launch setup again, starting from the current profiles. */
+    fun runSetupAgain() = updateSettings { s -> if (!s.isAdmin) s else s.copy(setupDone = false) }
+
+    /**
+     * Finishes the first-launch setup: [people] become the profiles (keeping the settings of any
+     * that already existed), everyone starts with the chosen look, and the admin profile is used.
+     */
+    fun finishSetup(people: List<Profile>, adminId: String, pin: String, look: SetupLook, askOnWake: Boolean) {
+        if (people.isEmpty()) return
+        viewModelScope.launch {
+            _data.update { it.copy(continueWatching = emptyList(), nextUp = emptyList(), recentlyAdded = emptyList(), featured = emptyList()) }
+            store.update { s ->
+                val profiles = people.map { p ->
+                    val old = s.profiles.firstOrNull { it.id == p.id }
+                    val base = old?.let { s.dataOf(it) } ?: p.data
+                    p.copy(data = base.copy(layout = look.layout, wallpaper = look.wallpaper, accent = look.accent,
+                        tempUnit = look.unit, showClock = look.clock, ambient = base.ambient.copy(idleMinutes = look.idleMinutes)))
+                }
+                val admin = profiles.firstOrNull { it.id == adminId } ?: profiles.first()
+                s.copy(profiles = profiles, adminProfileId = admin.id, adminPin = pin, askProfileOnWake = askOnWake,
+                    setupDone = true, activeProfileId = "").switchTo(admin.id)
+            }
+            reloadApps()
+        }
+    }
 
     // ---------- Screensaver ----------
 
@@ -614,7 +663,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             }
         }
-        val haUrl = form["ha_url"].orEmpty().trim()
+        // Home Assistant and the weather location are shared: only the admin changes them.
+        val admin = currentSettings().isAdmin
+        val haUrl = form["ha_url"].orEmpty().trim().takeIf { admin }.orEmpty()
         val haToken = form["ha_token"].orEmpty().trim().ifEmpty { currentSettings().homeAssistant.token }
         if (haUrl.isNotEmpty() && haToken.isNotEmpty()) {
             messages += connectHomeAssistant(haUrl, haToken)?.let { "Home Assistant: $it" }
@@ -622,7 +673,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         } else if (haUrl.isNotEmpty()) {
             messages += "Home Assistant: add a long-lived access token to connect."
         }
-        val place = form["weather_place"]?.trim()
+        val place = form["weather_place"]?.trim()?.takeIf { admin }
         if (place != null && place != currentSettings().weather.placeName) {
             messages += "Weather: " + setWeatherPlace(place)
         }

@@ -23,7 +23,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Home
@@ -33,6 +36,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewAgenda
@@ -78,6 +82,11 @@ import com.tvhomescreen.data.Accent
 import com.tvhomescreen.data.LabelMode
 import com.tvhomescreen.data.LauncherSettings
 import com.tvhomescreen.data.LayoutStyle
+import com.tvhomescreen.data.MaxProfiles
+import com.tvhomescreen.ui.home.ProfileAvatar
+import com.tvhomescreen.ui.home.ProfileColorPicker
+import com.tvhomescreen.ui.home.ProfileIconPicker
+import com.tvhomescreen.ui.home.avatarOf
 import com.tvhomescreen.data.MediaPlayer
 import com.tvhomescreen.data.TileSize
 import com.tvhomescreen.data.Wallpaper
@@ -93,10 +102,16 @@ import com.tvhomescreen.ui.theme.Surface1
 import com.tvhomescreen.ui.theme.TextSecondary
 import com.tvhomescreen.ui.theme.color
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.animation.AnimatedContent
+import com.tvhomescreen.ui.common.Motion
+import com.tvhomescreen.ui.common.dialogMotion
+import com.tvhomescreen.ui.common.rememberDialogMotion
 
 private enum class Page(val title: String) {
     MAIN("Settings"),
-    PROFILES("Profiles"),
+    ADMIN("Profiles and admin"),
+    EDIT_PROFILE("Profile"),
     APPEARANCE("Appearance"),
     ROWS("Home rows"),
     JELLYFIN("Jellyfin"),
@@ -124,13 +139,14 @@ fun SettingsPanel(
     onPickFavorites: () -> Unit,
     openJellyfin: Boolean = false,
     onSwitchProfile: () -> Unit = {},
-    onAddProfile: () -> Unit = {},
-    onManageProfile: (String) -> Unit = {},
 ) {
+    val motion = rememberDialogMotion(onClose)
     var stack by remember { mutableStateOf(if (openJellyfin) listOf(Page.MAIN, Page.JELLYFIN) else listOf(Page.MAIN)) }
-    val page = stack.last()
+    // The profile the EDIT_PROFILE page shows.
+    var editingId by remember { mutableStateOf(settings.activeProfileId) }
     fun push(p: Page) { stack = stack + p }
-    fun pop() { if (stack.size > 1) stack = stack.dropLast(1) else onClose() }
+    fun editProfile(id: String) { editingId = id; push(Page.EDIT_PROFILE) }
+    fun pop() { if (stack.size > 1) stack = stack.dropLast(1) else motion.dismiss() }
 
     Dialog(
         onDismissRequest = ::pop,
@@ -140,45 +156,57 @@ fun SettingsPanel(
         LaunchedEffect(window) { window?.setDimAmount(0f) }
 
         Box(Modifier.fillMaxSize()) {
-            Column(
-                Modifier
+            AnimatedContent(
+                targetState = stack,
+                contentKey = { it.size to it.last() },
+                transitionSpec = {
+                    with(Motion) { pushTransform(forward = targetState.size >= initialState.size) }
+                },
+                label = "settingsPage",
+                modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .width(440.dp)
                     .fillMaxHeight()
+                    .dialogMotion(motion, fromScale = 1f, slideX = 440f)
                     .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
-                    .background(Surface1)
-                    .padding(horizontal = 16.dp),
-            ) {
-                Text(
-                    page.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold),
-                    modifier = Modifier.padding(start = 16.dp, top = 32.dp, bottom = 8.dp),
-                )
-                val first = remember(page) { FocusRequester() }
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 40.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    val ctx = PageContext(vm, settings, data, first, ::push, onPickFavorites, onClose, ProfileCallbacks(onSwitchProfile, onAddProfile, onManageProfile))
-                    when (page) {
-                        Page.MAIN -> mainPage(ctx)
-                        Page.PROFILES -> item { ProfilesPage(ctx) }
-                        Page.APPEARANCE -> appearancePage(ctx)
-                        Page.ROWS -> rowsPage(ctx)
-                        Page.JELLYFIN -> item { JellyfinPage(ctx) }
-                        Page.HOME_ASSISTANT -> item { HomeAssistantPage(ctx) }
-                        Page.WEATHER -> item { WeatherPage(ctx) }
-                        Page.SCREENSAVER -> item { ScreensaverPage(ctx) }
-                        Page.HA_PLAY_SCENE -> item { ScenePickerPage(ctx, play = true) }
-                        Page.HA_HOME_SCENE -> item { ScenePickerPage(ctx, play = false) }
-                        Page.HA_ENTITIES -> item { EntityPickerPage(ctx) }
-                        Page.PHONE_SETUP -> item { PhoneSetupPage(ctx) }
-                        Page.APPS -> appsPage(ctx)
-                        Page.ABOUT -> item { AboutPage(ctx) }
+                    .background(Surface1),
+            ) { shown ->
+                val page = shown.last()
+                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                    Text(
+                        page.title,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                        modifier = Modifier.padding(start = 16.dp, top = 32.dp, bottom = 8.dp),
+                    )
+                    val first = remember { FocusRequester() }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 40.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        val ctx = PageContext(vm, settings, data, first, ::push, onPickFavorites, onClose, onSwitchProfile, ::editProfile)
+                        when (page) {
+                            Page.MAIN -> mainPage(ctx)
+                            Page.ADMIN -> item { AdminPage(ctx) }
+                            Page.EDIT_PROFILE -> item { EditProfilePage(ctx, editingId) }
+                            Page.APPEARANCE -> appearancePage(ctx)
+                            Page.ROWS -> rowsPage(ctx)
+                            Page.JELLYFIN -> item { JellyfinPage(ctx) }
+                            Page.HOME_ASSISTANT -> item { HomeAssistantPage(ctx) }
+                            Page.WEATHER -> item { WeatherPage(ctx) }
+                            Page.SCREENSAVER -> item { ScreensaverPage(ctx) }
+                            Page.HA_PLAY_SCENE -> item { ScenePickerPage(ctx, play = true) }
+                            Page.HA_HOME_SCENE -> item { ScenePickerPage(ctx, play = false) }
+                            Page.HA_ENTITIES -> item { EntityPickerPage(ctx) }
+                            Page.PHONE_SETUP -> item { PhoneSetupPage(ctx) }
+                            Page.APPS -> appsPage(ctx)
+                            Page.ABOUT -> item { AboutPage(ctx) }
+                        }
+                    }
+                    LaunchedEffect(Unit) {
+                        repeat(10) { if (runCatching { first.requestFocus() }.isSuccess) return@LaunchedEffect; delay(32) }
                     }
                 }
-                LaunchedEffect(page) { runCatching { first.requestFocus() } }
             }
         }
     }
@@ -192,7 +220,8 @@ private class PageContext(
     val push: (Page) -> Unit,
     val pickFavorites: () -> Unit,
     val close: () -> Unit,
-    val profiles: ProfileCallbacks,
+    val switchProfile: () -> Unit,
+    val editProfile: (String) -> Unit,
 ) {
     fun update(transform: (LauncherSettings) -> LauncherSettings) = vm.updateSettings(transform)
 }
@@ -203,10 +232,28 @@ private fun Modifier.first(ctx: PageContext, isFirst: Boolean) = if (isFirst) th
 
 private fun LazyListScope.mainPage(ctx: PageContext) {
     val s = ctx.settings
+    val me = s.activeProfile
+    val adminName = s.adminProfile?.name ?: "the admin"
+
+    if (!s.canChangeSettings) {
+        item { HintText("Settings are turned off for ${me?.name ?: "this profile"}. Ask $adminName to change something, or to turn them back on.") }
+        if (s.profiles.size > 1) item {
+            MenuRow("Switch profile", ctx.switchProfile, Modifier.first(ctx, true), icon = Icons.Default.People)
+        }
+        item {
+            MenuRow("About", { ctx.push(Page.ABOUT) }, Modifier.first(ctx, s.profiles.size <= 1), icon = Icons.Default.Info, trailing = Trailing.Chevron)
+        }
+        return
+    }
+
+    if (s.profiles.size > 1) item { SectionLabel("${me?.name ?: "Your"}'s settings") }
     item {
-        MenuRow("Profiles", { ctx.push(Page.PROFILES) }, Modifier.first(ctx, true),
-            subtitle = listOfNotNull(s.activeProfile?.name, "${s.profiles.size} on this TV".takeIf { s.profiles.size > 1 }).joinToString(" · "),
-            icon = Icons.Default.People, trailing = Trailing.Chevron)
+        MenuRow(me?.name ?: "Your profile", { ctx.editProfile(s.activeProfileId) }, Modifier.first(ctx, true),
+            subtitle = "Name, picture and color" + if (s.isAdmin && s.profiles.size > 1) " · admin" else "",
+            icon = Icons.Default.AccountCircle, trailing = Trailing.Chevron)
+    }
+    if (s.profiles.size > 1) item {
+        MenuRow("Switch profile", ctx.switchProfile, subtitle = "Or select the picture in the top bar", icon = Icons.Default.People)
     }
     item {
         MenuRow("Appearance", { ctx.push(Page.APPEARANCE) },
@@ -219,15 +266,15 @@ private fun LazyListScope.mainPage(ctx: PageContext) {
             icon = Icons.Default.ViewAgenda, trailing = Trailing.Chevron)
     }
     item {
+        MenuRow("Apps", { ctx.push(Page.APPS) },
+            subtitle = "Favorites and hidden apps",
+            icon = Icons.Default.Apps, trailing = Trailing.Chevron)
+    }
+    item {
         MenuRow("Jellyfin", { ctx.push(Page.JELLYFIN) },
             subtitle = if (s.jellyfin.isSignedIn) "${s.jellyfin.userName} on ${s.jellyfin.serverName.ifBlank { s.jellyfin.serverUrl }}"
             else "Not connected",
             icon = Icons.Default.Movie, trailing = Trailing.Chevron)
-    }
-    item {
-        MenuRow("Home Assistant", { ctx.push(Page.HOME_ASSISTANT) },
-            subtitle = if (s.homeAssistant.isConfigured) "${s.homeAssistant.entities.size} devices on the home screen" else "Not connected",
-            icon = Icons.Default.Home, trailing = Trailing.Chevron)
     }
     item {
         val w = ctx.data.weather
@@ -245,15 +292,31 @@ private fun LazyListScope.mainPage(ctx: PageContext) {
             subtitle = if (s.ambient.idleMinutes == 0) "Off" else "After ${s.ambient.idleMinutes} minutes idle",
             icon = Icons.Default.Bedtime, trailing = Trailing.Chevron)
     }
-    item {
-        MenuRow("Set up from your phone", { ctx.push(Page.PHONE_SETUP) },
-            subtitle = "Type server addresses, passwords and tokens on your phone",
-            icon = Icons.Default.QrCode, trailing = Trailing.Chevron)
-    }
-    item {
-        MenuRow("Apps", { ctx.push(Page.APPS) },
-            subtitle = "Favorites and hidden apps",
-            icon = Icons.Default.Apps, trailing = Trailing.Chevron)
+
+    item { SectionLabel("Shared by everyone") }
+    if (s.isAdmin) {
+        item {
+            MenuRow("Profiles and admin", { ctx.push(Page.ADMIN) },
+                subtitle = "${s.profiles.size} ${if (s.profiles.size == 1) "profile" else "profiles"} · add, change or remove people" +
+                    if (s.adminPin.isNotEmpty()) " · PIN on" else "",
+                icon = Icons.Default.AdminPanelSettings, trailing = Trailing.Chevron)
+        }
+        item {
+            MenuRow("Home Assistant", { ctx.push(Page.HOME_ASSISTANT) },
+                subtitle = if (s.homeAssistant.isConfigured) "${s.homeAssistant.entities.size} devices on the home screen" else "Not connected",
+                icon = Icons.Default.Home, trailing = Trailing.Chevron)
+        }
+        item {
+            MenuRow("Set up from your phone", { ctx.push(Page.PHONE_SETUP) },
+                subtitle = "Type server addresses, passwords and tokens on your phone",
+                icon = Icons.Default.QrCode, trailing = Trailing.Chevron)
+        }
+    } else {
+        item {
+            MenuRow("Managed by $adminName", {}, enabled = false,
+                subtitle = "Profiles, Home Assistant, the weather location and updates. Switch to $adminName's profile to change them.",
+                icon = Icons.Default.Lock)
+        }
     }
     item {
         val context = LocalContext.current
@@ -305,7 +368,7 @@ private fun LazyListScope.appearancePage(ctx: PageContext) {
 }
 
 @Composable
-private fun AccentPicker(selected: Accent, onSelect: (Accent) -> Unit) {
+internal fun AccentPicker(selected: Accent, onSelect: (Accent) -> Unit) {
     Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Accent.entries.forEach { a ->
             Surface(
@@ -607,7 +670,7 @@ private fun WeatherPage(ctx: PageContext) {
             subtitle = "The sky follows the weather outside: rain, snow, clouds, fog, storms, sun and stars",
             trailing = Trailing.Toggle(cfg.background))
 
-        SectionLabel("Location")
+        SectionLabel("Location, shared by everyone")
         MenuRow(
             "Town or city",
             {
@@ -616,14 +679,16 @@ private fun WeatherPage(ctx: PageContext) {
                     scope.launch { status = ctx.vm.setWeatherPlace(query) }
                 }
             },
+            enabled = ctx.settings.isAdmin,
             subtitle = when {
+                !ctx.settings.isAdmin -> "Shared by everyone. Only ${ctx.settings.adminProfile?.name ?: "the admin"} can change it."
                 cfg.hasPlace -> "Leave it empty to use Home Assistant's weather instead"
                 haWeather -> "Not set, so the weather comes from Home Assistant"
                 else -> "Needed unless Home Assistant has a weather entity"
             },
             trailing = Trailing.Value(cfg.placeName.ifBlank { if (haWeather) "Home Assistant" else "Not set" }),
         )
-        MenuRow("Set up from your phone", { ctx.push(Page.PHONE_SETUP) }, trailing = Trailing.Chevron)
+        if (ctx.settings.isAdmin) MenuRow("Set up from your phone", { ctx.push(Page.PHONE_SETUP) }, trailing = Trailing.Chevron)
 
         SectionLabel("Units")
         TempUnit.entries.forEach { u ->
@@ -693,39 +758,122 @@ private fun LazyListScope.appsPage(ctx: PageContext) {
     }
 }
 
-// ---------------- Profiles ----------------
-
-private class ProfileCallbacks(val switch: () -> Unit, val add: () -> Unit, val manage: (String) -> Unit)
+// ---------------- Profiles and admin ----------------
 
 @Composable
-private fun ProfilesPage(ctx: PageContext) {
+private fun AdminPage(ctx: PageContext) {
+    val context = LocalContext.current
     val s = ctx.settings
+    if (!s.isAdmin) {
+        HintText("Only ${s.adminProfile?.name ?: "the admin"} can change profiles.")
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        HintText("Each person gets their own Jellyfin account (so their own Continue watching and Next up), favorite apps and look. Home Assistant, weather and the screensaver are shared.")
-        val canSwitch = s.profiles.size > 1
-        MenuRow("Switch profile", ctx.profiles.switch, if (canSwitch) Modifier.focusRequester(ctx.first) else Modifier, enabled = canSwitch,
-            subtitle = if (s.profiles.size > 1) "Or select the picture in the top bar" else "Add a profile first")
-        if (s.profiles.size < com.tvhomescreen.ui.home.MaxProfiles) {
-            MenuRow("Add a profile", ctx.profiles.add, if (!canSwitch) Modifier.focusRequester(ctx.first) else Modifier, subtitle = "Then sign it in to Jellyfin")
+        HintText("Each person has their own look, favorite apps, Jellyfin account, weather display and screensaver. Home Assistant and the weather location are shared.")
+        val full = s.profiles.size >= MaxProfiles
+        MenuRow(
+            "Add a profile",
+            {
+                promptText(context, "Name for the new profile", name = true) { name ->
+                    if (name.isNotBlank()) {
+                        val p = ctx.vm.newProfile(s, name)
+                        ctx.vm.addProfile(p)
+                        ctx.editProfile(p.id)
+                    }
+                }
+            },
+            Modifier.focusRequester(ctx.first),
+            enabled = !full,
+            subtitle = if (full) "$MaxProfiles is the most this TV can have" else "Then pick a color and picture",
+            icon = Icons.Default.PersonAdd,
+        )
+        SectionLabel("Profiles")
+        s.profiles.forEach { p ->
+            val jf = s.dataOf(p).jellyfin
+            MenuRow(
+                p.name,
+                { ctx.editProfile(p.id) },
+                subtitle = listOfNotNull(
+                    "Admin".takeIf { p.id == s.adminProfileId },
+                    "Using now".takeIf { p.id == s.activeProfileId },
+                    "Settings off".takeIf { !p.canChangeSettings && p.id != s.adminProfileId },
+                    if (jf.isSignedIn) "Jellyfin: ${jf.userName}" else "Not signed in to Jellyfin",
+                ).joinToString(" · "),
+                icon = if (p.id == s.adminProfileId) Icons.Default.AdminPanelSettings else Icons.Default.AccountCircle,
+                trailing = Trailing.Chevron,
+            )
         }
+        SectionLabel("Admin")
+        MenuRow(
+            if (s.adminPin.isEmpty()) "Set an admin PIN" else "Change the admin PIN",
+            { com.tvhomescreen.ui.setup.askPin(context) { ctx.vm.setAdminPin(it) } },
+            subtitle = "Asked before switching to ${s.adminProfile?.name ?: "the admin"}'s profile",
+            trailing = Trailing.Value(if (s.adminPin.isEmpty()) "Off" else "On"),
+        )
+        if (s.adminPin.isNotEmpty()) MenuRow("Turn off the PIN", { ctx.vm.setAdminPin("") })
         MenuRow(
             "Ask who's watching when the TV turns on",
             { ctx.vm.setAskProfileOnWake(!s.askProfileOnWake) },
             subtitle = "Only when there is more than one profile",
             trailing = Trailing.Toggle(s.askProfileOnWake),
         )
-        SectionLabel("On this TV")
-        s.profiles.forEach { p ->
-            val jf = s.dataOf(p).jellyfin
+        MenuRow("Run setup again", { ctx.close(); ctx.vm.runSetupAgain() },
+            subtitle = "Go through the first-launch steps again. Everyone keeps their favorites and sign-ins.")
+    }
+}
+
+@Composable
+private fun EditProfilePage(ctx: PageContext, id: String) {
+    val context = LocalContext.current
+    val s = ctx.settings
+    val p = s.profiles.firstOrNull { it.id == id }
+    if (p == null || (!s.isAdmin && id != s.activeProfileId)) {
+        HintText("This profile isn't on the TV any more.")
+        return
+    }
+    val isSelf = id == s.activeProfileId
+    var confirm by remember(id) { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            ProfileAvatar(s.avatarOf(p), 72.dp)
+            Column(Modifier.padding(start = 18.dp)) {
+                Text(p.name, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    listOfNotNull("Admin".takeIf { id == s.adminProfileId }, "Using now".takeIf { isSelf }).joinToString(" · ").ifEmpty { "Profile" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+            }
+        }
+        MenuRow("Name", { promptText(context, "Name", p.name, name = true) { n -> ctx.vm.editProfile(id) { it.copy(name = n) } } },
+            Modifier.focusRequester(ctx.first), trailing = Trailing.Value(p.name))
+        SectionLabel("Color")
+        ProfileColorPicker(p.color, { c -> ctx.vm.editProfile(id) { it.copy(color = c) } })
+        SectionLabel("Picture")
+        ProfileIconPicker(p.name, p.color, p.icon, { i -> ctx.vm.editProfile(id) { it.copy(icon = i) } })
+        HintText("\"Initial\" shows the first letter, or the Jellyfin picture when this profile is signed in.")
+
+        if (s.isAdmin && id != s.adminProfileId) {
+            SectionLabel("Admin")
             MenuRow(
-                p.name,
-                { ctx.profiles.manage(p.id) },
-                subtitle = listOfNotNull(
-                    "Using now".takeIf { p.id == s.activeProfileId },
-                    if (jf.isSignedIn) "Jellyfin: ${jf.userName}" else "Not signed in to Jellyfin",
-                ).joinToString(" · "),
-                trailing = Trailing.Chevron,
+                "Can change settings",
+                { ctx.vm.setCanChangeSettings(id, !p.canChangeSettings) },
+                subtitle = "Off keeps ${p.name} out of Settings, for example for kids. You can still set up their look by switching to them first.",
+                trailing = Trailing.Toggle(p.canChangeSettings),
             )
+            MenuRow(
+                if (confirm == "admin") "Select again to make ${p.name} the admin" else "Make ${p.name} the admin",
+                { if (confirm == "admin") { confirm = null; ctx.vm.makeAdmin(id) } else confirm = "admin" },
+                subtitle = "You won't be able to manage profiles any more. The admin PIN is turned off.",
+            )
+            MenuRow(
+                if (confirm == "remove") "Select again to remove ${p.name}" else "Remove profile",
+                { if (confirm == "remove") { confirm = null; ctx.vm.removeProfile(id) } else confirm = "remove" },
+                enabled = !isSelf,
+                subtitle = if (isSelf) "Switch to another profile first" else "Their favorites, look and Jellyfin sign-in are removed from this TV",
+            )
+        } else if (s.isAdmin && s.profiles.size > 1) {
+            HintText("You're the admin. To hand that over, open another profile under Profiles and admin.")
         }
     }
 }

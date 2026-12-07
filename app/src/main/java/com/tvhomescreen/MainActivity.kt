@@ -14,10 +14,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import com.tvhomescreen.ui.common.Motion
+import com.tvhomescreen.ui.common.entrance
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -48,10 +52,10 @@ import com.tvhomescreen.ui.apps.AllAppsScreen
 import com.tvhomescreen.ui.home.AppAction
 import com.tvhomescreen.ui.home.AppMenuDialog
 import com.tvhomescreen.ui.home.Avatar
-import com.tvhomescreen.ui.home.ProfileMenuDialog
+import com.tvhomescreen.ui.setup.SetupScreen
+import com.tvhomescreen.ui.setup.askPin
 import com.tvhomescreen.ui.home.ProfilePicker
 import com.tvhomescreen.ui.home.avatarOf
-import com.tvhomescreen.ui.common.promptText
 import com.tvhomescreen.ui.home.EntityControlDialog
 import com.tvhomescreen.ui.home.ForecastDialog
 import com.tvhomescreen.ui.home.HomeActions
@@ -168,19 +172,22 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
     var showForecast by remember { mutableStateOf(false) }
     var controlling by remember { mutableStateOf<String?>(null) }
     var settingsAtJellyfin by remember { mutableStateOf(false) }
-    var managedProfile by remember { mutableStateOf<String?>(null) }
     val picking by vm.profilePicker.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val avatar = settings.activeProfile?.takeIf { settings.profiles.size > 1 }?.let { settings.avatarOf(it) }
 
-    fun addProfile() {
-        promptText(context, "Name for the new profile", name = true) { name ->
-            if (name.isNotBlank()) scope.launch {
-                vm.addProfile(name)
-                // Next step for a new profile: its own Jellyfin sign-in.
-                settingsAtJellyfin = true
-                showSettings = true
-            }
+    // First launch (or "Run setup again"): nothing else shows until it's done.
+    if (!settings.setupDone) {
+        SetupScreen(vm, settings, onSignInJellyfin = { settingsAtJellyfin = true; showSettings = true })
+        return
+    }
+
+    /** Switching to the admin profile asks for its PIN when there is one. */
+    fun pickProfile(id: String, then: () -> Unit) {
+        val needsPin = id == settings.adminProfileId && settings.adminPin.isNotEmpty() && id != settings.activeProfileId
+        if (!needsPin) { vm.switchProfile(id); then(); return }
+        askPin(context, "PIN for ${settings.adminProfile?.name ?: "the admin"}") { entered ->
+            if (entered == settings.adminPin) { vm.switchProfile(id); then() }
+            else Toast.makeText(context, "That PIN isn't right", Toast.LENGTH_SHORT).show()
         }
     }
     val ambient by vm.ambient.collectAsStateWithLifecycle()
@@ -220,25 +227,33 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
         }
     }
 
-    when (val s = screen) {
-        Screen.Home -> HomeScreen(
-            settings = settings,
-            data = data,
-            repo = vm.appRepository,
-            movingPackage = movingPackage,
-            onMovingDone = { movingPackage = null },
-            resetEvents = resetEvents,
-            actions = actions,
-        )
-        is Screen.AllApps -> AllAppsScreen(
-            settings = settings,
-            apps = data.apps,
-            repo = vm.appRepository,
-            pickFavorites = s.pickFavorites,
-            onLaunch = ::launch,
-            onToggleFavorite = { vm.toggleFavorite(it.packageName) },
-            onLongClick = { menuApp = it },
-        )
+    // Whole screens cross-fade with a slight zoom: home and All apps, a new layout, another profile.
+    AnimatedContent(
+        targetState = Triple(screen, settings.layout, settings.activeProfileId),
+        transitionSpec = { with(Motion) { screenTransform() } },
+        label = "screen",
+        modifier = Modifier.fillMaxSize().entrance(rise = 0f, fromScale = 0.98f),
+    ) { (shown, _, _) ->
+        when (val s = shown) {
+            Screen.Home -> HomeScreen(
+                settings = settings,
+                data = data,
+                repo = vm.appRepository,
+                movingPackage = movingPackage,
+                onMovingDone = { movingPackage = null },
+                resetEvents = resetEvents,
+                actions = actions,
+            )
+            is Screen.AllApps -> AllAppsScreen(
+                settings = settings,
+                apps = data.apps,
+                repo = vm.appRepository,
+                pickFavorites = s.pickFavorites,
+                onLaunch = ::launch,
+                onToggleFavorite = { vm.toggleFavorite(it.packageName) },
+                onLongClick = { menuApp = it },
+            )
+        }
     }
 
     BackHandler {
@@ -257,8 +272,6 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
             onClose = { showSettings = false; settingsAtJellyfin = false },
             openJellyfin = settingsAtJellyfin,
             onSwitchProfile = { showSettings = false; vm.showProfilePicker() },
-            onAddProfile = { showSettings = false; addProfile() },
-            onManageProfile = { managedProfile = it },
             onPickFavorites = {
                 showSettings = false
                 screen = Screen.AllApps(pickFavorites = true)
@@ -323,23 +336,8 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
     if (picking) {
         ProfilePicker(
             settings = settings,
-            onPick = { vm.switchProfile(it); screen = Screen.Home; backToTop.tryEmit(Unit) },
-            onAdd = { vm.dismissProfilePicker(); addProfile() },
-            onManage = { managedProfile = it.id },
+            onPick = { id -> pickProfile(id) { screen = Screen.Home; backToTop.tryEmit(Unit) } },
             onDismiss = { vm.dismissProfilePicker() },
-        )
-    }
-
-    managedProfile?.let { id ->
-        val p = settings.profiles.firstOrNull { it.id == id }
-        if (p == null) managedProfile = null
-        else ProfileMenuDialog(
-            profile = p,
-            isActive = id == settings.activeProfileId,
-            onRename = { promptText(context, "Rename profile", p.name, name = true) { vm.renameProfile(id, it) } },
-            onColor = { vm.setProfileColor(id, it) },
-            onRemove = { managedProfile = null; vm.removeProfile(id) },
-            onDismiss = { managedProfile = null },
         )
     }
 
@@ -347,7 +345,7 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val canIdle by rememberUpdatedState(
         screen == Screen.Home && !showSettings && !showForecast && menuApp == null && menuMedia == null &&
-            movingPackage == null && controlling == null && !picking && managedProfile == null,
+            movingPackage == null && controlling == null && !picking,
     )
     LaunchedEffect(settings.ambient.idleMinutes) {
         val limit = settings.ambient.idleMinutes * 60_000L
@@ -358,7 +356,14 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
             if (front && canIdle && !vm.ambient.value && vm.idleMillis() >= limit) vm.startAmbient()
         }
     }
-    AnimatedVisibility(ambient, enter = fadeIn(tween(900)), exit = fadeOut(tween(350))) {
+    // The screensaver drifts in slowly and gets out of the way quickly when you press a button.
+    AnimatedVisibility(
+        ambient,
+        enter = fadeIn(tween(1_200, easing = androidx.compose.animation.core.LinearEasing)) +
+            scaleIn(tween(1_800, easing = Motion.MoveEasing), initialScale = 1.06f),
+        exit = fadeOut(tween(450, easing = androidx.compose.animation.core.LinearEasing)) +
+            scaleOut(tween(450, easing = Motion.ExitEasing), targetScale = 1.03f),
+    ) {
         val backdrops = remember(data.featured, data.continueWatching, data.recentlyAdded) { data.ambientBackdrops() }
         AmbientScreen(settings, data.weather, backdrops, Modifier.fillMaxSize())
     }

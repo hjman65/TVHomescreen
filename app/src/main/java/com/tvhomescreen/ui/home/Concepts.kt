@@ -167,7 +167,8 @@ internal fun SpotlightHome(
             key(category) {
                 when (category) {
                     SpotCategory.APPS -> SpotCarousel(
-                        count = favorites.size + 2, itemWidth = 300.dp, focus = carouselFocus,
+                        // All apps and Settings live in the side drawer; All apps only shows here when there are no favourites.
+                        count = favorites.size.coerceAtLeast(1), itemWidth = 300.dp, focus = carouselFocus,
                     ) { i, mod, unfocused, onFocus ->
                         when {
                             i < favorites.size -> {
@@ -182,15 +183,10 @@ internal fun SpotlightHome(
                                     modifier = mod.moveKeys(moving, app.packageName, actions, onMovingDone),
                                 )
                             }
-                            i == favorites.size -> IconTile(
+                            else -> IconTile(
                                 Icons.Default.Apps, "All apps", 300.dp, { actions.openAllApps(false) }, mod,
                                 unfocusedScale = unfocused, focusedScale = 1f,
                                 onFocused = { onFocus(); caption = "All apps" to "Every app on this TV" },
-                            )
-                            else -> IconTile(
-                                Icons.Default.Settings, "Settings", 300.dp, actions::openSettings, mod,
-                                unfocusedScale = unfocused, focusedScale = 1f,
-                                onFocused = { onFocus(); caption = "Settings" to "Layout, Jellyfin, Home Assistant" },
                             )
                         }
                     }
@@ -417,12 +413,12 @@ internal fun EditorialHome(
                         app, repo, moving,
                         onClick = { if (!moving) actions.launchApp(app) },
                         onLongClick = { if (!moving) actions.showAppMenu(app) },
-                        modifier = Modifier.maybeFocus(firstFocus, i == 0).moveKeys(moving, app.packageName, actions, onMovingDone),
+                        modifier = Modifier.animateItem().maybeFocus(firstFocus, i == 0).moveKeys(moving, app.packageName, actions, onMovingDone),
                     )
                 }
-                item {
-                    InkRow(null, "All apps", "", "›", { actions.openAllApps(false) }, null,
-                        modifier = Modifier.maybeFocus(firstFocus, favorites.isEmpty()))
+                // All apps and Settings live in the side drawer; All apps only shows here when there are no favourites.
+                if (favorites.isEmpty()) {
+                    item { InkRow(null, "All apps", "", "›", { actions.openAllApps(false) }, null, modifier = Modifier.maybeFocus(firstFocus, true)) }
                 }
                 if (entities.isNotEmpty()) {
                     item { ColumnHeading("At home") }
@@ -431,8 +427,6 @@ internal fun EditorialHome(
                             trailingColor = if (e.isOn && e.isActionable) accent else null)
                     }
                 }
-                item { ColumnHeading("") }
-                item { InkRow(null, "Settings", "", "›", actions::openSettings, null) }
             }
         }
     }
@@ -538,225 +532,3 @@ private fun AppLine(app: AppInfo, repo: AppRepository, moving: Boolean, onClick:
     }
 }
 
-// ================================================================ Guide
-
-private val GuideBg = Color(0xFF0B1424)
-private val GuideCell = Color(0xFF172742)
-private val GuideChannel = Color(0xFF101C31)
-private val GuideLine = Color(0xFF233656)
-private const val MinuteDp = 5f
-
-private sealed interface GuidePreview {
-    data class App(val app: AppInfo) : GuidePreview
-    data class Media(val item: MediaItem, val channel: String) : GuidePreview
-    data class Entity(val entity: HaEntity) : GuidePreview
-    data class Shortcut(val title: String, val text: String) : GuidePreview
-}
-
-/**
- * A cable-guide grid. Each row is a "channel"; a show's block is as wide as the time you have
- * left to watch. A preview pane at the top describes whatever is highlighted.
- */
-@Composable
-internal fun GuideHome(
-    settings: LauncherSettings,
-    data: HomeData,
-    repo: AppRepository,
-    movingPackage: String?,
-    onMovingDone: () -> Unit,
-    resetEvents: Flow<Unit>,
-    actions: HomeActions,
-) {
-    val favorites = rememberFavorites(settings, data)
-    val others = data.apps.filter { it.packageName !in settings.favorites && it.packageName !in settings.hidden }
-    val entities = settings.homeAssistant.entities.mapNotNull { data.haStates[it] }
-    var preview by remember { mutableStateOf<GuidePreview?>(null) }
-    val firstFocus = remember { FocusRequester() }
-    val highlight = accentOr(LocalAccent.current, Color(0xFFF5C542))
-    val context = LocalContext.current
-    val now = rememberNow()
-
-    Column(Modifier.fillMaxSize().background(GuideBg)) {
-        // Preview pane
-        Row(Modifier.fillMaxWidth().height(200.dp).padding(start = 40.dp, end = 40.dp, top = 26.dp, bottom = 14.dp)) {
-            Box(
-                Modifier.fillMaxHeight().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(GuideCell),
-                contentAlignment = Alignment.Center,
-            ) {
-                when (val p = preview) {
-                    is GuidePreview.Media -> AsyncImage(p.item.cardImage, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    is GuidePreview.App -> {
-                        val art = rememberAppArt(repo, p.app)
-                        Box(Modifier.fillMaxSize().background(art?.tint ?: GuideCell), contentAlignment = Alignment.Center) {
-                            art?.banner?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-                                ?: art?.icon?.let { Image(it, null, modifier = Modifier.size(56.dp)) }
-                        }
-                    }
-                    is GuidePreview.Entity -> Icon(haIcon(p.entity), null, tint = Color.White, modifier = Modifier.size(48.dp))
-                    else -> Icon(Icons.Default.Apps, null, tint = Color.White, modifier = Modifier.size(48.dp))
-                }
-            }
-            Column(Modifier.weight(1f).padding(start = 24.dp)) {
-                val (kicker, title, line, body) = when (val p = preview) {
-                    is GuidePreview.Media -> listOf(p.channel, p.item.title, p.item.meta, p.item.overview.orEmpty())
-                    is GuidePreview.App -> listOf("App", p.app.label, "Press OK to open · hold for options", "")
-                    is GuidePreview.Entity -> listOf("Home", p.entity.name, p.entity.displayState,
-                        if (p.entity.isActionable) "Press OK to switch" else "")
-                    is GuidePreview.Shortcut -> listOf("Shortcut", p.title, p.text, "")
-                    null -> listOf("", "", "", "")
-                }
-                Text(kicker.uppercase(), style = MaterialTheme.typography.labelSmall, color = highlight)
-                Text(title, style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp), color = TextPrimary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                Text(line, style = MaterialTheme.typography.titleMedium, color = TextSecondary, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
-                Text(body, style = MaterialTheme.typography.bodyMedium, color = TextSecondary, maxLines = 3,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp).widthIn(max = 620.dp))
-            }
-            if (settings.showClock) {
-                Text(DateFormat.getTimeFormat(context).format(Date(now)), style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-            }
-        }
-
-        // Time ruler
-        Row(Modifier.fillMaxWidth().background(GuideChannel).padding(vertical = 6.dp)) {
-            Text("Channel", style = MaterialTheme.typography.labelMedium, color = TextTertiary,
-                modifier = Modifier.width(170.dp).padding(start = 40.dp))
-            listOf("Now", "+30 min", "+1 hr", "+1 hr 30", "+2 hr").forEach {
-                Text(it, style = MaterialTheme.typography.labelMedium, color = TextTertiary,
-                    modifier = Modifier.width((30 * MinuteDp).dp).padding(start = 8.dp))
-            }
-        }
-
-        val rows = buildList<Pair<String, List<@Composable (Modifier) -> Unit>>> {
-            add("Apps" to favorites.mapIndexed { i, app ->
-                @Composable { m: Modifier ->
-                    val moving = app.packageName == movingPackage
-                    GuideBlock(app.label, "App", 150.dp, highlight,
-                        onClick = { if (!moving) actions.launchApp(app) }, onLongClick = { if (!moving) actions.showAppMenu(app) },
-                        onFocused = { preview = GuidePreview.App(app) },
-                        modifier = m.maybeFocus(firstFocus, i == 0).moveKeys(moving, app.packageName, actions, onMovingDone),
-                        leading = { AppDot(app, repo) })
-                }
-            } + listOf(
-                @Composable { m: Modifier ->
-                    GuideBlock("All apps", "Everything installed", 150.dp, highlight, { actions.openAllApps(false) }, null,
-                        { preview = GuidePreview.Shortcut("All apps", "Every app on this TV") }, m)
-                },
-                @Composable { m: Modifier ->
-                    GuideBlock("Settings", "Layout & accounts", 150.dp, highlight, actions::openSettings, null,
-                        { preview = GuidePreview.Shortcut("Settings", "Layout, Jellyfin, Home Assistant") }, m)
-                },
-            ))
-            fun mediaChannel(name: String, items: List<MediaItem>, play: Boolean) {
-                if (items.isEmpty()) return
-                add(name to items.map { item ->
-                    @Composable { m: Modifier ->
-                        GuideBlock(item.title, item.subtitle.orEmpty(), blockWidth(item), highlight,
-                            { actions.openMedia(item, play) }, { actions.showMediaMenu(item) },
-                            { preview = GuidePreview.Media(item, name) }, m, progress = item.progress)
-                    }
-                })
-            }
-            mediaChannel("Continue", data.continueWatching, true)
-            mediaChannel("Next up", data.nextUp, true)
-            mediaChannel("New", data.recentlyAdded, false)
-            if (entities.isNotEmpty()) add("Home" to entities.map { e ->
-                @Composable { m: Modifier ->
-                    GuideBlock(e.name, e.displayState, 150.dp, highlight, { actions.tapEntity(e) }, null,
-                        { preview = GuidePreview.Entity(e) }, m, lit = e.isOn && e.isActionable)
-                }
-            })
-            if (others.isNotEmpty()) add("More apps" to others.map { app ->
-                @Composable { m: Modifier ->
-                    GuideBlock(app.label, "App", 150.dp, highlight, { actions.launchApp(app) }, { actions.showAppMenu(app) },
-                        { preview = GuidePreview.App(app) }, m, leading = { AppDot(app, repo) })
-                }
-            })
-        }
-
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
-            itemsIndexed(rows, key = { _, r -> r.first }) { i, (name, blocks) ->
-                Row(Modifier.fillMaxWidth().height(70.dp)) {
-                    Column(
-                        Modifier.width(170.dp).fillMaxHeight().background(GuideChannel).padding(start = 40.dp),
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text("%02d".format(i + 1), style = MaterialTheme.typography.labelMedium, color = TextTertiary)
-                        Text(name, style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1)
-                    }
-                    LazyRow(
-                        Modifier.fillMaxHeight(),
-                        contentPadding = PaddingValues(start = 6.dp, end = 40.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        items(blocks.size) { b -> blocks[b](Modifier) }
-                    }
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(GuideLine))
-            }
-        }
-    }
-
-    FocusOnStart(firstFocus, data.appsLoaded)
-    LaunchedEffect(resetEvents) { resetEvents.collect { runCatching { firstFocus.requestFocus() } } }
-}
-
-/** Remaining watch time, drawn to scale (5dp per minute), within sensible limits. */
-private fun blockWidth(item: MediaItem): Dp {
-    val minutes = Regex("(?:(\\d+)h )?(\\d+)m").find(item.meta)?.let { m ->
-        (m.groupValues[1].toIntOrNull() ?: 0) * 60 + (m.groupValues[2].toIntOrNull() ?: 0)
-    } ?: 45
-    val left = (minutes * (1f - (item.progress ?: 0f))).coerceIn(30f, 110f)
-    return (left * MinuteDp).dp
-}
-
-@Composable
-private fun AppDot(app: AppInfo, repo: AppRepository) {
-    val art = rememberAppArt(repo, app)
-    Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).background(art?.tint ?: GuideLine)) {
-        (art?.icon ?: art?.banner)?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-    }
-}
-
-@Composable
-private fun GuideBlock(
-    title: String,
-    sub: String,
-    width: Dp,
-    highlight: Color,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)?,
-    onFocused: () -> Unit,
-    modifier: Modifier,
-    progress: Float? = null,
-    lit: Boolean = false,
-    leading: (@Composable () -> Unit)? = null,
-) {
-    Surface(
-        onClick = onClick, onLongClick = onLongClick,
-        modifier = modifier.width(width).height(58.dp).onFocusChanged { if (it.isFocused) onFocused() },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (lit) highlight.copy(alpha = 0.22f) else GuideCell, contentColor = TextPrimary,
-            focusedContainerColor = highlight, focusedContentColor = Color.Black,
-        ),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (leading != null) { leading(); Spacer(Modifier.width(10.dp)) }
-                Column {
-                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (sub.isNotBlank()) {
-                        Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.alpha(0.7f), textAlign = TextAlign.Start)
-                    }
-                }
-            }
-            if (progress != null) {
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(3.dp).background(highlight.copy(alpha = 0.9f)))
-            }
-        }
-    }
-}

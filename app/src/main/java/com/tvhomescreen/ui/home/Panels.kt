@@ -60,6 +60,8 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.tvhomescreen.homeassistant.HaEntity
 import com.tvhomescreen.ui.common.MenuRow
+import com.tvhomescreen.ui.common.dialogMotion
+import com.tvhomescreen.ui.common.rememberDialogMotion
 import com.tvhomescreen.ui.theme.LocalAccent
 import com.tvhomescreen.ui.theme.Surface1
 import com.tvhomescreen.ui.theme.TextPrimary
@@ -79,10 +81,12 @@ import java.util.Locale
 
 @Composable
 private fun PanelDialog(onDismiss: () -> Unit, width: Dp, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val motion = rememberDialogMotion(onDismiss)
+    Dialog(onDismissRequest = motion::dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier
                 .width(width)
+                .dialogMotion(motion, fromScale = 0.9f)
                 .clip(RoundedCornerShape(28.dp))
                 .background(Surface1)
                 .padding(28.dp),

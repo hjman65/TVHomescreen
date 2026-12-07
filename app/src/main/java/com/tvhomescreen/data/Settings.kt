@@ -2,17 +2,15 @@ package com.tvhomescreen.data
 
 import kotlinx.serialization.Serializable
 
+/**
+ * The home screen layouts. Settings saved with a layout that has since been removed load as
+ * SHELF (the JSON decoder coerces unknown values to the default).
+ */
 @Serializable
 enum class LayoutStyle(val title: String, val description: String) {
     SHELF("Shelf", "Apple TV-inspired. A featured shelf up top that folds away as you scroll."),
-    CINEMATIC("Cinematic", "Full-screen artwork that follows whatever you highlight."),
-    MINIMAL("Minimal", "Just a clock and your apps on a calm gradient."),
-    DOCK("Glass dock", "Full-screen artwork with your apps on a frosted dock along the bottom."),
-    SIDEBAR("Sidebar", "A navigation rail on the left: Home, Watch, Smart home and Apps."),
-    TILES("Tiles", "A mosaic: a big resume tile beside a block of your apps."),
     SPOTLIGHT("Spotlight", "One big carousel in the middle. Up and down switch between Apps, Watch and Home."),
     EDITORIAL("Editorial", "A newspaper front page: your show is the headline, apps are a typeset list."),
-    GUIDE("Guide", "A cable-TV channel guide: each row is a channel, shows are blocks sized by time left."),
 }
 
 @Serializable
@@ -161,19 +159,45 @@ data class LauncherSettings(
     val activeProfileId: String = "",
     /** Show "Who's watching?" when the TV wakes up (with more than one profile). */
     val askProfileOnWake: Boolean = true,
+    /**
+     * False only on a brand-new install (see SettingsStore) until the first-launch setup finishes.
+     * Settings saved by older versions don't have it, so they count as set up.
+     */
+    val setupDone: Boolean = true,
+    /** The profile that manages the TV: adds and removes profiles and changes shared settings. */
+    val adminProfileId: String = "",
+    /** Asked before switching to the admin profile ("" = none). Keeps kids out; it isn't real security. */
+    val adminPin: String = "",
 ) {
     val activeProfile: Profile? get() = profiles.firstOrNull { it.id == activeProfileId }
 
+    val adminProfile: Profile? get() = profiles.firstOrNull { it.id == adminProfileId }
+
+    /** Whether the profile in use manages profiles and shared settings. */
+    val isAdmin: Boolean get() = adminProfile == null || activeProfileId == adminProfileId
+
+    /** Whether the profile in use may change its own settings. */
+    val canChangeSettings: Boolean get() = isAdmin || activeProfile?.canChangeSettings != false
+
     /** What belongs to the active profile, as it is right now. */
     fun snapshot() = ProfileData(layout, wallpaper, mediaBackdrops, accent, tileSize, labels, showClock, sections,
-        favorites, favoritesInitialized, hidden, jellyfin)
+        favorites, favoritesInitialized, hidden, jellyfin, weather.show, weather.background, weather.unit, ambient)
 
     /** A profile's settings, current even for the active one. */
     fun dataOf(p: Profile): ProfileData = if (p.id == activeProfileId) snapshot() else p.data
 
     private fun load(d: ProfileData) = copy(layout = d.layout, wallpaper = d.wallpaper, mediaBackdrops = d.mediaBackdrops,
         accent = d.accent, tileSize = d.tileSize, labels = d.labels, showClock = d.showClock, sections = d.sections,
-        favorites = d.favorites, favoritesInitialized = d.favoritesInitialized, hidden = d.hidden, jellyfin = d.jellyfin)
+        favorites = d.favorites, favoritesInitialized = d.favoritesInitialized, hidden = d.hidden, jellyfin = d.jellyfin,
+        weather = weather.copy(show = d.weatherShow, background = d.weatherBackground, unit = d.tempUnit), ambient = d.ambient)
+
+    /** Changes one profile's settings, whether or not it is the one in use. */
+    fun updateData(id: String, transform: (ProfileData) -> ProfileData): LauncherSettings =
+        if (id == activeProfileId) load(transform(snapshot()))
+        else copy(profiles = profiles.map { if (it.id == id) it.copy(data = transform(it.data)) else it })
+
+    fun updateProfile(id: String, transform: (Profile) -> Profile): LauncherSettings =
+        copy(profiles = profiles.map { if (it.id == id) transform(it) else it })
 
     /** Saves the active profile's settings into its entry and loads [id]'s. */
     fun switchTo(id: String): LauncherSettings {
@@ -183,13 +207,19 @@ data class LauncherSettings(
         return copy(profiles = saved, activeProfileId = id).load(target.data)
     }
 
-    /** Settings saved before profiles existed become the first profile. */
-    fun withDefaultProfile(id: String): LauncherSettings =
-        if (profiles.isNotEmpty() && activeProfile != null) this
+    /**
+     * Settings saved before profiles existed become the first profile, and settings saved
+     * before there was an admin make the first profile the admin.
+     */
+    fun withDefaultProfile(id: String): LauncherSettings {
+        val withProfile = if (profiles.isNotEmpty() && activeProfile != null) this
         else copy(
-            profiles = listOf(Profile(id, jellyfin.userName.ifBlank { "Me" }, 0, snapshot())),
+            profiles = listOf(Profile(id, jellyfin.userName.ifBlank { "Me" }, 0, data = snapshot())),
             activeProfileId = id,
         )
+        return if (withProfile.adminProfile != null) withProfile
+        else withProfile.copy(adminProfileId = withProfile.profiles.first().id)
+    }
 
     /** Sections in saved order, plus any section types added in newer versions. */
     val orderedSections: List<SectionConfig>
@@ -213,7 +243,30 @@ data class ProfileData(
     val favoritesInitialized: Boolean = false,
     val hidden: Set<String> = emptySet(),
     val jellyfin: JellyfinConfig = JellyfinConfig(),
+    // Where the weather comes from is shared; how each person likes to see it isn't.
+    val weatherShow: Boolean = true,
+    val weatherBackground: Boolean = true,
+    val tempUnit: TempUnit = TempUnit.AUTO,
+    val ambient: AmbientConfig = AmbientConfig(),
 )
+
+/** The picture on a profile's avatar. */
+@Serializable
+enum class ProfileIcon(val title: String) {
+    /** The first letter of the name, replaced by the Jellyfin user picture when there is one. */
+    INITIAL("Initial"),
+    STAR("Star"),
+    HEART("Heart"),
+    SMILE("Smile"),
+    PET("Paw"),
+    GAMES("Games"),
+    SPORTS("Ball"),
+    MUSIC("Music"),
+    MOVIE("Film"),
+    ROCKET("Rocket"),
+    NATURE("Leaf"),
+    CHILD("Little one"),
+}
 
 @Serializable
 data class Profile(
@@ -221,8 +274,26 @@ data class Profile(
     val name: String,
     /** Index into [ProfileColors]. */
     val color: Int = 0,
+    val icon: ProfileIcon = ProfileIcon.INITIAL,
+    /** Set by the admin: off keeps this profile out of the settings, for example for kids. */
+    val canChangeSettings: Boolean = true,
     /** This profile's settings while another profile is active; stale while it is active. */
     val data: ProfileData = ProfileData(),
 )
 
-val ProfileColors = listOf(0xFF4C8DFF, 0xFFFF6B9A, 0xFF2DD4BF, 0xFFFFB547, 0xFFA77BFF, 0xFFFF7A45)
+const val MaxProfiles = 6
+
+val ProfileColors = listOf(
+    0xFF4C8DFF, 0xFFFF6B9A, 0xFF2DD4BF, 0xFFFFB547, 0xFFA77BFF, 0xFFFF7A45,
+    0xFF34C759, 0xFFFF453A, 0xFF5AC8FA, 0xFFFFD60A, 0xFFBF5AF2, 0xFF8E8E93,
+)
+
+/** The starting look and household choices made in the first-launch setup. */
+data class SetupLook(
+    val layout: LayoutStyle = LayoutStyle.SHELF,
+    val wallpaper: Wallpaper = Wallpaper.MIDNIGHT,
+    val accent: Accent = Accent.WHITE,
+    val unit: TempUnit = TempUnit.AUTO,
+    val clock: Boolean = true,
+    val idleMinutes: Int = 5,
+)

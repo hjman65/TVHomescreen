@@ -55,7 +55,7 @@ class LogicTest {
     }
 
     @Test fun settingsSurviveRoundTripAndUnknownFields() {
-        val s = LauncherSettings(layout = LayoutStyle.CINEMATIC, favorites = listOf("a", "b"), hidden = setOf("c"))
+        val s = LauncherSettings(layout = LayoutStyle.SPOTLIGHT, favorites = listOf("a", "b"), hidden = setOf("c"))
         val back = AppJson.decodeFromString<LauncherSettings>(AppJson.encodeToString(LauncherSettings.serializer(), s))
         assertEquals(s, back)
         // Older saved settings missing newer sections still show every row type.
@@ -139,12 +139,12 @@ class LogicTest {
     @Test fun profilesKeepTheirOwnSettings() {
         val jf = com.tvhomescreen.data.JellyfinConfig(serverUrl = "http://jf", userId = "alex", accessToken = "t1", userName = "Alex")
         // Settings saved before profiles existed become the first profile, named after the Jellyfin user.
-        val old = LauncherSettings(favorites = listOf("a.app"), favoritesInitialized = true, jellyfin = jf, layout = LayoutStyle.MINIMAL)
+        val old = LauncherSettings(favorites = listOf("a.app"), favoritesInitialized = true, jellyfin = jf, layout = LayoutStyle.EDITORIAL)
         val one = old.withDefaultProfile("p1")
         assertEquals("Alex", one.activeProfile!!.name)
         assertEquals(one, one.withDefaultProfile("other")) // only once
 
-        val sam = com.tvhomescreen.data.Profile("p2", "Sam", 1, com.tvhomescreen.data.ProfileData(
+        val sam = com.tvhomescreen.data.Profile("p2", "Sam", 1, data = com.tvhomescreen.data.ProfileData(
             jellyfin = jf.copy(userId = "sam", accessToken = "t2", userName = "Sam"), favorites = listOf("b.app")))
         val onSam = one.copy(profiles = one.profiles + sam).switchTo("p2")
         assertEquals("sam", onSam.jellyfin.userId)
@@ -155,10 +155,55 @@ class LogicTest {
         val back = onSam.copy(favorites = listOf("b.app", "c.app")).switchTo("p1")
         assertEquals("alex", back.jellyfin.userId)
         assertEquals(listOf("a.app"), back.favorites)
-        assertEquals(LayoutStyle.MINIMAL, back.layout)
+        assertEquals(LayoutStyle.EDITORIAL, back.layout)
         assertEquals(listOf("b.app", "c.app"), back.dataOf(back.profiles[1]).favorites)
         // Shared settings don't move.
         assertEquals(back.homeAssistant, one.homeAssistant)
         assertEquals(back, back.switchTo("missing"))
+    }
+
+    @Test fun adminAndFirstLaunchSetup() {
+        // Settings saved by older versions count as set up; the first profile becomes the admin.
+        val old = AppJson.decodeFromString<LauncherSettings>("""{"layout":"MINIMAL"}""")
+        assertTrue(old.setupDone)
+        val one = old.withDefaultProfile("p1")
+        assertEquals("p1", one.adminProfileId)
+        assertTrue(one.isAdmin)
+
+        val two = one.copy(profiles = one.profiles + com.tvhomescreen.data.Profile("p2", "Sam", 1, canChangeSettings = false))
+        val onSam = two.switchTo("p2")
+        assertFalse(onSam.isAdmin)
+        assertFalse(onSam.canChangeSettings)
+        assertTrue(onSam.switchTo("p1").canChangeSettings)
+        // An admin that was removed somehow falls back to the first profile.
+        assertEquals("p1", two.copy(adminProfileId = "gone").withDefaultProfile("x").adminProfileId)
+    }
+
+    @Test fun weatherDisplayAndScreensaverArePerProfile() {
+        val base = LauncherSettings(weather = com.tvhomescreen.data.WeatherConfig(placeName = "Oslo", latitude = 59.9, longitude = 10.7))
+            .withDefaultProfile("p1")
+        val two = base.copy(profiles = base.profiles + com.tvhomescreen.data.Profile("p2", "Sam", 2, data = com.tvhomescreen.data.ProfileData(
+            weatherBackground = false, tempUnit = com.tvhomescreen.data.TempUnit.FAHRENHEIT,
+            ambient = com.tvhomescreen.data.AmbientConfig(idleMinutes = 0))))
+        val onSam = two.switchTo("p2")
+        assertFalse(onSam.weather.background)
+        assertEquals(com.tvhomescreen.data.TempUnit.FAHRENHEIT, onSam.weather.unit)
+        assertEquals(0, onSam.ambient.idleMinutes)
+        assertEquals("Oslo", onSam.weather.placeName) // the place is shared
+        val back = onSam.switchTo("p1")
+        assertTrue(back.weather.background)
+        assertEquals(5, back.ambient.idleMinutes)
+
+        // The admin can change another profile's settings without switching to it.
+        val edited = back.updateData("p2") { it.copy(showClock = false) }
+        assertTrue(edited.showClock)
+        assertFalse(edited.switchTo("p2").showClock)
+    }
+
+    @Test fun removedLayoutsFallBackToShelf() {
+        val s = AppJson.decodeFromString<LauncherSettings>(
+            """{"layout":"DOCK","profiles":[{"id":"p1","name":"Alex","data":{"layout":"GUIDE"}}],"activeProfileId":"p1"}""")
+        assertEquals(LayoutStyle.SHELF, s.layout)
+        assertEquals(LayoutStyle.SHELF, s.profiles[0].data.layout)
     }
 }

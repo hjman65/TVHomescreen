@@ -18,6 +18,14 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import com.tvhomescreen.ui.common.Motion
+import com.tvhomescreen.ui.common.FadingBackground
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -55,7 +63,8 @@ fun AllAppsScreen(
     // Hidden apps only show up here, dimmed, so they can be found again.
     val sorted = remember(apps, settings.hidden) { apps.sortedBy { it.packageName in settings.hidden } }
 
-    Box(Modifier.fillMaxSize().background(settings.wallpaper.brush())) {
+    Box(Modifier.fillMaxSize()) {
+        FadingBackground(settings.wallpaper.brush(), Modifier.matchParentSize())
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.padding(start = 56.dp, top = 36.dp, bottom = 8.dp)) {
@@ -81,7 +90,8 @@ fun AllAppsScreen(
                 itemsIndexed(sorted, key = { _, a -> a.packageName }) { index, app ->
                     val isFavorite = app.packageName in settings.favorites
                     val hidden = app.packageName in settings.hidden
-                    Box(Modifier.alpha(if (hidden && !pickFavorites) 0.45f else 1f)) {
+                    val fade by animateFloatAsState(if (hidden && !pickFavorites) 0.45f else 1f, Motion.move(), label = "hidden")
+                    Box(Modifier.animateItem().alpha(fade)) {
                         AppTile(
                             app = app,
                             repo = repo,
@@ -91,8 +101,13 @@ fun AllAppsScreen(
                             onLongClick = { onLongClick(app) },
                             modifier = if (index == 0) Modifier.focusRequester(first) else Modifier,
                         )
-                        if (pickFavorites && isFavorite) {
-                            Row(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            pickFavorites && isFavorite,
+                            Modifier.align(Alignment.TopEnd),
+                            enter = scaleIn(Motion.soft()) + fadeIn(Motion.enter(Motion.Short)),
+                            exit = scaleOut(Motion.exit()) + fadeOut(Motion.exit()),
+                        ) {
+                            Row(Modifier.padding(8.dp)) {
                                 Box(
                                     Modifier.size(26.dp).clip(CircleShape).background(Color.White),
                                     contentAlignment = Alignment.Center,
