@@ -83,6 +83,9 @@ data class MediaItem(
     val positionMs: Long,
 )
 
+/** Jellyfin can list the same item twice (for example one that is in two libraries); rows need each one once. */
+fun List<BaseItem>.toMediaItems(server: String): List<MediaItem> = distinctBy { it.id }.map { it.toMediaItem(server) }
+
 fun BaseItem.toMediaItem(server: String): MediaItem {
     fun img(itemId: String, type: String, tag: String?, width: Int) =
         "$server/Items/$itemId/Images/$type?maxWidth=$width&quality=90" + (tag?.let { "&tag=$it" } ?: "")

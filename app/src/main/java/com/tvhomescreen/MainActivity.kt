@@ -18,6 +18,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import com.tvhomescreen.ui.common.Motion
 import com.tvhomescreen.ui.common.entrance
+import com.tvhomescreen.ui.common.scaledConfiguration
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,6 +58,7 @@ import com.tvhomescreen.ui.setup.askPin
 import com.tvhomescreen.ui.home.ProfilePicker
 import com.tvhomescreen.ui.home.avatarOf
 import com.tvhomescreen.ui.home.EntityControlDialog
+import com.tvhomescreen.ui.home.EntityMenuDialog
 import com.tvhomescreen.ui.home.ForecastDialog
 import com.tvhomescreen.ui.home.HomeActions
 import com.tvhomescreen.ui.home.HomeScreen
@@ -81,6 +83,11 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context, intent: Intent) {
             vm.reloadApps(intent.data?.schemeSpecificPart)
         }
+    }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        applyOverrideConfiguration(scaledConfiguration(base))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -168,6 +175,7 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
     var showSettings by remember { mutableStateOf(false) }
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
     var menuMedia by remember { mutableStateOf<MediaItem?>(null) }
+    var menuEntity by remember { mutableStateOf<String?>(null) }
     var movingPackage by remember { mutableStateOf<String?>(null) }
     var showForecast by remember { mutableStateOf(false) }
     var controlling by remember { mutableStateOf<String?>(null) }
@@ -220,6 +228,9 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
             override fun openSettings() { showSettings = true }
             override fun openAllApps(pickFavorites: Boolean) { screen = Screen.AllApps(pickFavorites) }
             override fun controlEntity(entity: HaEntity) { controlling = entity.entityId }
+            override val canArrangeEntities: Boolean get() = settings.isAdmin
+            override fun showEntityMenu(entity: HaEntity) { menuEntity = entity.entityId }
+            override fun moveEntity(entityId: String, delta: Int) = vm.moveEntity(entityId, delta)
             override fun openForecast() { showForecast = true }
             override val updateAvailable: Boolean get() = hasUpdate
             override val profileAvatar: Avatar? get() = avatar
@@ -312,6 +323,18 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
         )
     }
 
+    menuEntity?.let { id ->
+        val entity = data.haStates[id]
+        if (entity == null) menuEntity = null
+        else EntityMenuDialog(
+            entity = entity,
+            onAdjust = { menuEntity = null; controlling = id },
+            onMove = { menuEntity = null; movingPackage = id },
+            onRemove = { menuEntity = null; vm.toggleEntity(id) },
+            onDismiss = { menuEntity = null },
+        )
+    }
+
     if (showForecast) {
         ForecastDialog(
             weather = data.weather,
@@ -344,7 +367,7 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
     // Screensaver: after a while with no button presses on the plain home screen.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val canIdle by rememberUpdatedState(
-        screen == Screen.Home && !showSettings && !showForecast && menuApp == null && menuMedia == null &&
+        screen == Screen.Home && !showSettings && !showForecast && menuApp == null && menuMedia == null && menuEntity == null &&
             movingPackage == null && controlling == null && !picking,
     )
     LaunchedEffect(settings.ambient.idleMinutes) {

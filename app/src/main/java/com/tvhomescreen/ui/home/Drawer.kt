@@ -84,7 +84,7 @@ private class DrawerEntry(
     val onClick: () -> Unit,
 )
 
-private val DrawerWidth = 340.dp
+private val DrawerWidth = 212.dp
 
 /**
  * The home screen with a menu tucked away on the left, like the Apple TV's side menu. Pressing
@@ -177,7 +177,7 @@ fun HomeWithDrawer(actions: HomeActions, content: @Composable () -> Unit) {
                     DrawerRow(entry, selected == i, Modifier.entrance(80 + i * Motion.Stagger, rise = 0f, shiftX = -32f))
                     // The profile sits apart from the rest.
                     if (entry.avatar != null) {
-                        Box(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -185,16 +185,16 @@ fun HomeWithDrawer(actions: HomeActions, content: @Composable () -> Unit) {
                     "Right or Back to close",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.5f),
-                    modifier = Modifier.padding(start = 16.dp).entrance(300, rise = 0f),
+                    modifier = Modifier.padding(start = 12.dp).entrance(300, rise = 0f),
                 )
             }
         }
     }
 }
 
-private val HomeShift = 56.dp
-private val PanelMargin = 18.dp
-private val PanelShape = RoundedCornerShape(36.dp)
+private val HomeShift = 36.dp
+internal val PanelMargin = 18.dp
+internal val PanelShape = RoundedCornerShape(28.dp)
 
 /**
  * A floating pane of frosted glass: a blurred, slightly brightened copy of the home screen behind
@@ -231,7 +231,7 @@ private fun GlassPanel(reveal: Float, backdrop: GraphicsLayer, content: @Composa
                 },
         )
         val strongTint = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-        Box(Modifier.matchParentSize().background(Color(0xFF14141C).copy(alpha = if (strongTint) 0.82f else 0.30f)))
+        Box(Modifier.matchParentSize().background(Color(0xFF14141C).copy(alpha = if (strongTint) 0.95f else 0.30f)))
         Box(
             Modifier.matchParentSize().background(
                 Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.09f))),
@@ -245,24 +245,27 @@ private fun GlassPanel(reveal: Float, backdrop: GraphicsLayer, content: @Composa
         )
         // The rim: brightest where the light hits, top left and bottom right.
         Box(
-            Modifier.matchParentSize().border(
-                1.5.dp,
-                Brush.linearGradient(
-                    0f to Color.White.copy(alpha = 0.60f),
-                    0.35f to Color.White.copy(alpha = 0.10f),
-                    0.7f to Color.White.copy(alpha = 0.06f),
-                    1f to Color.White.copy(alpha = 0.32f),
-                ),
-                PanelShape,
-            ),
+            Modifier.matchParentSize().panelRim(),
         )
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             content = content,
         )
     }
 }
+
+/** The thin bright edge of the floating panels: the side menu and Settings. */
+internal fun Modifier.panelRim(): Modifier = border(
+    1.5.dp,
+    Brush.linearGradient(
+        0f to Color.White.copy(alpha = 0.60f),
+        0.35f to Color.White.copy(alpha = 0.10f),
+        0.7f to Color.White.copy(alpha = 0.06f),
+        1f to Color.White.copy(alpha = 0.32f),
+    ),
+    PanelShape,
+)
 
 @Composable
 private fun DrawerRow(entry: DrawerEntry, selected: Boolean, modifier: Modifier) {
@@ -274,25 +277,25 @@ private fun DrawerRow(entry: DrawerEntry, selected: Boolean, modifier: Modifier)
             modifier
                 .fillMaxWidth()
                 .scale(scale)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(bg)
-                .padding(horizontal = 16.dp, vertical = if (entry.avatar != null) 12.dp else 14.dp),
+                .padding(horizontal = 12.dp, vertical = if (entry.avatar != null) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when {
-                entry.avatar != null -> ProfileAvatar(entry.avatar, 48.dp)
+                entry.avatar != null -> ProfileAvatar(entry.avatar, 36.dp)
                 entry.icon != null -> Box {
-                    Icon(entry.icon, contentDescription = null, modifier = Modifier.size(26.dp))
+                    Icon(entry.icon, contentDescription = null, modifier = Modifier.size(22.dp))
                     if (entry.badge) {
                         Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-3).dp).size(9.dp).clip(CircleShape).background(Color(0xFF4CD964)))
                     }
                 }
             }
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(12.dp))
             Column {
                 Text(
                     entry.title,
-                    style = if (entry.avatar != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                    style = if (entry.avatar != null) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

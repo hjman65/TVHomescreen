@@ -116,7 +116,7 @@ class JellyfinClient(private val http: OkHttpClient) {
             cfg, "/UserItems/Resume", "/Users/${cfg.userId}/Items/Resume",
             itemFields + mapOf("Limit" to "24", "MediaTypes" to "Video"),
         )
-        return AppJson.decodeFromString<ItemsResult>(body).items.map { it.toMediaItem(cfg.serverUrl) }
+        return AppJson.decodeFromString<ItemsResult>(body).items.toMediaItems(cfg.serverUrl)
     }
 
     suspend fun nextUp(cfg: JellyfinConfig): List<MediaItem> {
@@ -126,7 +126,7 @@ class JellyfinClient(private val http: OkHttpClient) {
                 itemFields + mapOf("userId" to cfg.userId, "Limit" to "24", "EnableResumable" to "false"),
             )
         )
-        return AppJson.decodeFromString<ItemsResult>(body).items.map { it.toMediaItem(cfg.serverUrl) }
+        return AppJson.decodeFromString<ItemsResult>(body).items.toMediaItems(cfg.serverUrl)
     }
 
     suspend fun recentlyAdded(cfg: JellyfinConfig): List<MediaItem> {
@@ -134,7 +134,7 @@ class JellyfinClient(private val http: OkHttpClient) {
             cfg, "/Items/Latest", "/Users/${cfg.userId}/Items/Latest",
             itemFields + mapOf("Limit" to "24", "IncludeItemTypes" to "Movie,Series,Episode"),
         )
-        return AppJson.decodeFromString<List<BaseItem>>(body).map { it.toMediaItem(cfg.serverUrl) }
+        return AppJson.decodeFromString<List<BaseItem>>(body).toMediaItems(cfg.serverUrl)
     }
 
     /** Random movies and shows with artwork, used for the featured shelf. */
@@ -152,7 +152,7 @@ class JellyfinClient(private val http: OkHttpClient) {
                 ),
             )
         )
-        return AppJson.decodeFromString<ItemsResult>(body).items.map { it.toMediaItem(cfg.serverUrl) }
+        return AppJson.decodeFromString<ItemsResult>(body).items.toMediaItems(cfg.serverUrl)
             .filter { it.backdrop != null }
     }
 

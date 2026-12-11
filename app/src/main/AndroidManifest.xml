@@ -12,6 +12,11 @@
 
     <!-- Lets the launcher see every launchable app (Android 11+ package visibility). -->
     <queries>
+        <!-- The home app the TV would open instead of this one. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
@@ -22,6 +27,10 @@
         </intent>
         <package android:name="com.github.damontecres.wholphin" />
         <package android:name="org.jellyfin.androidtv" />
+        <!-- To tell a real accessibility page from the empty stand-in some TVs have. -->
+        <intent>
+            <action android:name="android.settings.ACCESSIBILITY_SETTINGS" />
+        </intent>
     </queries>
 
     <application
@@ -62,6 +71,20 @@
 
         <!-- Answers from Android's package installer while updating. -->
         <receiver android:name=".update.InstallResultReceiver" android:exported="false" />
+
+        <!-- Opens this launcher with the Home button where the TV's own launcher always wins. -->
+        <service
+            android:name=".home.HomeButtonService"
+            android:exported="true"
+            android:label="@string/home_button_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/home_button_service" />
+        </service>
 
         <!-- The clock, weather and artwork screensaver, offered to the TV as a screen saver. -->
         <service

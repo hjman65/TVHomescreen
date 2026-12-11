@@ -4,12 +4,14 @@ import com.tvhomescreen.data.AppJson
 import com.tvhomescreen.data.LauncherSettings
 import com.tvhomescreen.data.LayoutStyle
 import com.tvhomescreen.data.SectionType
+import com.tvhomescreen.home.HomeButtonService
 import com.tvhomescreen.homeassistant.HaEntity
 import com.tvhomescreen.homeassistant.HomeAssistantClient
 import com.tvhomescreen.jellyfin.BaseItem
 import com.tvhomescreen.jellyfin.ItemsResult
 import com.tvhomescreen.jellyfin.JellyfinClient
 import com.tvhomescreen.jellyfin.toMediaItem
+import com.tvhomescreen.jellyfin.toMediaItems
 import com.tvhomescreen.weather.WeatherClient
 import com.tvhomescreen.weather.WeatherKind
 import org.junit.Assert.assertEquals
@@ -108,14 +110,24 @@ class LogicTest {
             "daily":{"time":["2026-12-06","2026-12-07"],"weather_code":[61,71],"temperature_2m_max":[5.4,1.0],"temperature_2m_min":[-1.6,-4.2],
               "precipitation_probability_max":[80,60]}}"""
         val f = com.tvhomescreen.weather.parseOpenMeteoForecast(json, java.time.LocalDateTime.parse("2026-12-06T10:20"))
-        // Past hours are dropped, then every second hour is kept.
-        assertEquals(listOf(10, 12), f.hours.map { it.time.hour })
+        // Past hours are dropped.
+        assertEquals(listOf(10, 11, 12, 13), f.hours.map { it.time.hour })
+        assertEquals(4, f.hoursOn(java.time.LocalDate.parse("2026-12-06")).size)
+        assertEquals(0, f.hoursOn(java.time.LocalDate.parse("2026-12-07")).size)
         assertEquals(WeatherKind.RAIN, f.hours[0].kind)
         assertEquals(3, f.hours[0].temperature)
         assertEquals(2, f.days.size)
         assertEquals(WeatherKind.SNOW, f.days[1].kind)
         assertEquals(-2, f.days[0].low)
         assertEquals(60, f.days[1].precipitation)
+    }
+
+    @Test fun todayRunsOnForADayAndLaterDaysAreWholeDays() {
+        val start = java.time.LocalDateTime.parse("2026-12-06T23:00")
+        val hours = (0L until 72L).map { com.tvhomescreen.weather.HourForecast(start.plusHours(it), WeatherKind.CLEAR, true, 1, 0) }
+        val f = com.tvhomescreen.weather.Forecast(hours, emptyList())
+        assertEquals(24, f.hoursOn(start.toLocalDate()).size)
+        assertEquals((0..23).toList(), f.hoursOn(start.toLocalDate().plusDays(1)).map { it.time.hour })
     }
 
     @Test fun releaseTagsGiveVersionCodes() {
@@ -205,5 +217,38 @@ class LogicTest {
             """{"layout":"DOCK","profiles":[{"id":"p1","name":"Alex","data":{"layout":"GUIDE"}}],"activeProfileId":"p1"}""")
         assertEquals(LayoutStyle.SHELF, s.layout)
         assertEquals(LayoutStyle.SHELF, s.profiles[0].data.layout)
+    }
+
+    @Test fun homeButtonServiceOnlyReactsToTheStockHomeScreen() {
+        val pkg = "com.google.android.apps.tv.launcherx"
+        val home = "$pkg.home.HomeActivity"
+        assertTrue(HomeButtonService.isStockHome(pkg, home, pkg, home))
+        assertFalse(HomeButtonService.isStockHome(pkg, home, pkg, "$pkg.dashboard.DashboardActivity"))
+        assertFalse(HomeButtonService.isStockHome(null, null, pkg, home)) // this app is the real home app
+        assertFalse(HomeButtonService.isStockHome("android", "R", "android", "R")) // Android asking which one to use
+    }
+
+    @Test fun homeButtonServiceIsFoundInTheEnabledList() {
+        val cls = "com.tvhomescreen.home.HomeButtonService"
+        fun on(list: String?) = HomeButtonService.listsService(list, "com.tvhomescreen", cls)
+        assertTrue(on("flar2.homebutton/a.i:com.tvhomescreen/$cls"))
+        assertTrue(on("com.tvhomescreen/.home.HomeButtonService"))
+        assertFalse(on("flar2.homebutton/a.i"))
+        assertFalse(on(""))
+        assertFalse(on(null))
+    }
+
+    @Test fun itemsJellyfinListsTwiceAppearOnce() {
+        val items = listOf(BaseItem("a", "One"), BaseItem("b", "Two"), BaseItem("a", "One")).toMediaItems("http://jf")
+        assertEquals(listOf("a", "b"), items.map { it.id })
+    }
+
+    @Test fun movingATileSkipsOnesThatAreNotShown() {
+        val list = listOf("a", "gone", "b", "c")
+        val shown = setOf("a", "b", "c")
+        assertEquals(listOf("gone", "b", "a", "c"), movedAmong(list, "a", 1, shown))
+        assertEquals(listOf("b", "a", "gone", "c"), movedAmong(list, "b", -1, shown))
+        assertEquals(list, movedAmong(list, "a", -1, shown)) // already first
+        assertEquals(list, movedAmong(list, "c", 1, shown)) // already last
     }
 }

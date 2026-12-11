@@ -1,10 +1,22 @@
 package com.tvhomescreen.ui.home
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.luminance
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -110,6 +122,10 @@ interface HomeActions {
     fun openAllApps(pickFavorites: Boolean)
     /** Brightness, temperature or mode for a light or thermostat. */
     fun controlEntity(entity: HaEntity) {}
+    /** May this profile arrange the smart-home tiles? They are shared, so only the admin does. */
+    val canArrangeEntities: Boolean get() = false
+    fun showEntityMenu(entity: HaEntity) {}
+    fun moveEntity(entityId: String, delta: Int) {}
     fun openForecast() {}
     /** The current profile, shown in the top bar when there is more than one. */
     val profileAvatar: Avatar? get() = null
@@ -125,9 +141,9 @@ internal fun HomeActions.tapEntity(e: HaEntity) {
     }
 }
 
-/** Holding OK on a dimmable light or thermostat opens its controls. */
+/** Holding OK offers moving and removing the tile; a profile that can't do that goes straight to its controls. */
 internal fun HomeActions.holdEntity(e: HaEntity) {
-    if (e.hasControls) controlEntity(e)
+    if (canArrangeEntities) showEntityMenu(e) else if (e.hasControls) controlEntity(e)
 }
 
 internal sealed interface HomeRow {
@@ -158,6 +174,17 @@ fun HomeScreen(
     }
 }
 
+/** The window the rows turn through, taller than any row, and the space left under it. */
+private val RowWindow = 320.dp
+private val RowBottomGap = 22.dp
+
+/** Never scrolls by itself to show what is highlighted; the layout decides. */
+@OptIn(ExperimentalFoundationApi::class)
+private val StayPut = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShelfHome(
     settings: LauncherSettings,
@@ -174,28 +201,32 @@ private fun ShelfHome(
 
     var focusedMedia by remember { mutableStateOf<MediaItem?>(null) }
     var focusedMediaSection by remember { mutableStateOf<SectionType?>(null) }
-    var focusedRow by remember { mutableIntStateOf(0) }
+    // By key, not position: rows that load later can land above the one you are on.
+    var focusedKey by remember { mutableStateOf<String?>(null) }
 
     val appsByPkg = remember(data.apps) { data.apps.associateBy { it.packageName } }
     val favorites = remember(settings.favorites, appsByPkg) { settings.favorites.mapNotNull { appsByPkg[it] } }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val screenH = maxHeight
         val gridColumns = ((maxWidth - EdgePadding * 2 + TileGap) / (settings.tileSize.widthDp.dp + TileGap)).toInt().coerceAtLeast(3)
 
         val rows = remember(settings, data, favorites, gridColumns) {
             buildRows(settings, data, favorites, gridColumns)
         }
+        val focusedRow = rows.indexOfFirst { it.key == focusedKey }.coerceAtLeast(0)
 
         // Featured shelf rotation when nothing from Jellyfin is highlighted.
         var featuredIndex by remember { mutableIntStateOf(0) }
-        LaunchedEffect(data.featured, focusedMedia == null) {
-            while (focusedMedia == null && data.featured.size > 1) {
+        // The featured item while its buttons are highlighted: it stays put until you leave them.
+        var heldFeature by remember { mutableStateOf<MediaItem?>(null) }
+        LaunchedEffect(data.featured, focusedMedia == null, heldFeature == null) {
+            while (focusedMedia == null && heldFeature == null && data.featured.size > 1) {
                 delay(9_000)
                 featuredIndex = (featuredIndex + 1) % data.featured.size
             }
         }
-        val heroItem = focusedMedia ?: data.featured.getOrNull(featuredIndex % data.featured.size.coerceAtLeast(1))
+        val featuredItem = heldFeature ?: data.featured.getOrNull(featuredIndex % data.featured.size.coerceAtLeast(1))
+        val heroItem = focusedMedia ?: featuredItem
         val heroLabel = if (focusedMedia != null) focusedMediaSection?.title else if (heroItem != null) "Featured" else null
 
         // Avoid flashing artwork while scrolling quickly through a row.
@@ -208,47 +239,67 @@ private fun ShelfHome(
         HomeBackground(settings, backdrop, data.weather)
 
         val atTop = focusedRow == 0
-        val heroHeight by animateDpAsState(
-            targetValue = if (atTop) screenH * 0.47f else screenH * 0.24f,
-            animationSpec = tween(350),
-            label = "hero",
-        )
+        val heroFocus = remember { FocusRequester() }
+        val returnFocus = remember { FocusRequester() }
+        // A highlighted card is opened by pressing OK on it, so only a featured item needs buttons.
+        val playable = featuredItem?.takeIf { atTop && focusedMedia == null }
 
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxWidth().height(heroHeight)) {
-                Hero(
-                    item = heroItem,
-                    label = heroLabel,
-                    expanded = atTop,
-                    modifier = Modifier.align(Alignment.BottomStart),
-                )
-                TopBar(
-                    showClock = settings.showClock,
-                    modifier = Modifier.align(Alignment.TopEnd),
-                    weather = data.weather?.takeIf { settings.weather.show },
-                    actions = actions,
-                )
+        Box(Modifier.fillMaxSize()) {
+            // The title and its buttons at the top, the row at the bottom, and the picture in between.
+            Column(Modifier.align(Alignment.TopStart).padding(top = 30.dp)) {
+                Hero(item = heroItem, label = heroLabel, expanded = true)
+                if (playable != null) {
+                    HeroButtons(
+                        item = playable,
+                        actions = actions,
+                        firstFocus = heroFocus,
+                        modifier = Modifier
+                            .padding(start = EdgePadding, top = 14.dp)
+                            .onPreviewKeyEvent { e ->
+                                // Back down to the app you came from.
+                                if (e.type != KeyEventType.KeyDown || e.key != Key.DirectionDown) return@onPreviewKeyEvent false
+                                runCatching { returnFocus.requestFocus() }.isSuccess || runCatching { firstFocus.requestFocus() }.isSuccess
+                            }
+                            .onFocusChanged { heldFeature = if (it.hasFocus) heldFeature ?: playable else null },
+                    )
+                }
             }
+            TopBar(
+                showClock = settings.showClock,
+                modifier = Modifier.align(Alignment.TopEnd),
+                weather = data.weather?.takeIf { settings.weather.show },
+                actions = actions,
+            )
 
-            LazyColumn(
+            // One row at a time: every row is a page as tall as this window, resting on its bottom edge, and
+            // the list turns to the highlighted row below. Android TV would also nudge the list on every step
+            // along a row, which pulled its neighbours into view.
+            val rowScrolling = LocalBringIntoViewSpec.current
+            CompositionLocalProvider(LocalBringIntoViewSpec provides StayPut) { LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 64.dp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(bottom = RowBottomGap).fillMaxWidth().height(RowWindow).onPreviewKeyEvent { e ->
+                    // Up from the top row goes to the featured item, wherever along the row you are.
+                    val up = e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp
+                    if (!up || playable == null || movingPackage != null) return@onPreviewKeyEvent false
+                    runCatching { heroFocus.requestFocus() }.isSuccess
+                },
             ) {
                 itemsIndexed(rows, key = { _, r -> r.key }) { index, row ->
                     val onRowFocused: (MediaItem?, SectionType?) -> Unit = { media, section ->
-                        focusedRow = index
+                        focusedKey = row.key
                         focusedMedia = media
                         focusedMediaSection = section
                     }
                     val requester = if (index == 0) firstFocus else null
-                    Box(Modifier.animateItem()) { when (row) {
+                    val shown by animateFloatAsState(if (index == focusedRow) 1f else 0f, tween(260), label = "row")
+                    Box(Modifier.fillMaxWidth().height(RowWindow).graphicsLayer { alpha = shown }, contentAlignment = Alignment.BottomStart) { CompositionLocalProvider(LocalBringIntoViewSpec provides rowScrolling) { when (row) {
                         is HomeRow.Favorites -> FavoritesRow(
                             apps = row.apps,
                             settings = settings,
                             repo = repo,
                             movingPackage = movingPackage,
                             firstFocus = requester,
+                            returnFocus = returnFocus.takeIf { index == 0 },
                             actions = actions,
                             onMovingDone = onMovingDone,
                             onFocused = { onRowFocused(null, null) },
@@ -259,10 +310,17 @@ private fun ShelfHome(
                             actions = actions,
                             onFocused = { onRowFocused(it, row.type) },
                         )
-                        is HomeRow.Message -> RowTitle(row.type.title, row.text)
+                        is HomeRow.Message -> MessageRow(
+                            row = row,
+                            firstFocus = requester,
+                            onClick = actions::openSettings,
+                            onFocused = { onRowFocused(null, null) },
+                        )
                         is HomeRow.Home -> HomeAssistantRow(
                             entities = row.entities,
                             firstFocus = requester,
+                            movingId = movingPackage,
+                            onMovingDone = onMovingDone,
                             actions = actions,
                             onFocused = { onRowFocused(null, null) },
                         )
@@ -274,14 +332,14 @@ private fun ShelfHome(
                             actions = actions,
                             onFocused = { onRowFocused(null, null) },
                         )
-                    } }
+                    } } }
                 }
-            }
+            } }
         }
 
         fun resetToTop() {
             focusedMedia = null
-            focusedRow = 0
+            focusedKey = null
             scope.launch {
                 runCatching { listState.scrollToItem(0) }
                 runCatching { firstFocus.requestFocus() }
@@ -296,9 +354,12 @@ private fun ShelfHome(
         }
         LaunchedEffect(resetEvents) { resetEvents.collect { resetToTop() } }
 
-        // Snap the focused row to the top of the list so rows never sit half-hidden under the hero.
         LaunchedEffect(focusedRow) {
             runCatching { listState.animateScrollToItem(focusedRow) }
+        }
+        // The row you were on is gone (its last item was watched, or it was turned off): start from the top.
+        LaunchedEffect(rows) {
+            if (focusedKey != null && rows.none { it.key == focusedKey }) resetToTop()
         }
     }
 }
@@ -334,7 +395,7 @@ internal fun buildRows(
             }
             SectionType.ALL_APPS -> {
                 val rest = data.apps.filter { it.packageName !in settings.favorites && it.packageName !in settings.hidden }
-                rest.chunked(gridColumns).forEachIndexed { i, chunk -> rows += HomeRow.AppGrid(i, chunk, showTitle = i == 0) }
+                rest.chunked(gridColumns).forEachIndexed { i, chunk -> rows += HomeRow.AppGrid(i, chunk, showTitle = true) }
             }
         }
     }
@@ -362,9 +423,9 @@ internal fun HomeBackground(settings: LauncherSettings, backdrop: String?, weath
                     Box(
                         Modifier.fillMaxSize().background(
                             Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.15f),
-                                0.38f to Color.Black.copy(alpha = 0.25f),
-                                0.62f to Background.copy(alpha = 0.92f),
+                                0f to Color.Black.copy(alpha = 0.3f),
+                                0.45f to Color.Black.copy(alpha = 0.22f),
+                                0.8f to Background.copy(alpha = 0.86f),
                                 1f to Background,
                             )
                         )
@@ -400,7 +461,7 @@ internal fun Hero(item: MediaItem?, label: String?, expanded: Boolean, modifier:
     Crossfade(targetState = item, animationSpec = tween(400), label = "hero", modifier = modifier) { current ->
         Column(
             Modifier
-                .padding(start = EdgePadding, end = EdgePadding, bottom = 20.dp)
+                .padding(horizontal = EdgePadding)
                 .widthIn(max = 560.dp),
         ) {
             if (current == null) {
@@ -439,11 +500,54 @@ internal fun Hero(item: MediaItem?, label: String?, expanded: Boolean, modifier:
                     current.overview.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextPrimary.copy(alpha = 0.85f),
-                    maxLines = 3,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 10.dp),
                 )
             }
+        }
+    }
+}
+
+/**
+ * Opens the featured movie or show. A movie can start right away; a show opens its page, where you
+ * pick the episode. Hold OK for the same menu as on the cards.
+ */
+@Composable
+private fun HeroButtons(item: MediaItem, actions: HomeActions, firstFocus: FocusRequester, modifier: Modifier = Modifier) {
+    val show = item.type == "Series"
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        HeroButton(
+            when { show -> "Open show"; item.positionMs > 0 -> "Resume"; else -> "Play" },
+            if (show) Icons.Default.Tv else Icons.Default.PlayArrow,
+            onClick = { actions.openMedia(item, play = !show) },
+            onLongClick = { actions.showMediaMenu(item) },
+            modifier = Modifier.focusRequester(firstFocus),
+        )
+        if (!show) {
+            HeroButton("Details", Icons.Default.Info, { actions.openMedia(item, play = false) }, { actions.showMediaMenu(item) })
+        }
+    }
+}
+
+@Composable
+private fun HeroButton(label: String, icon: ImageVector, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier.height(38.dp),
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.16f),
+            contentColor = Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black,
+        ),
+    ) {
+        Row(Modifier.fillMaxHeight().padding(start = 14.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }
@@ -570,7 +674,9 @@ internal fun FavoritesRow(
     labels: LabelMode = settings.labels,
     horizontalPadding: Dp = EdgePadding,
     verticalPadding: Dp = 14.dp,
+    returnFocus: FocusRequester? = null,
 ) {
+    var last by rememberSaveable { mutableIntStateOf(0) }
     val rowState = rememberLazyListState()
     LazyRow(
         state = rowState,
@@ -587,10 +693,11 @@ internal fun FavoritesRow(
                 moving = moving,
                 onClick = { if (!moving) actions.launchApp(app) },
                 onLongClick = { if (!moving) actions.showAppMenu(app) },
-                onFocused = onFocused,
+                onFocused = { last = index; onFocused() },
                 modifier = Modifier
                     .animateItem()
                     .maybeFocus(firstFocus, index == 0)
+                    .maybeFocus(returnFocus, index == last)
                     .moveKeys(moving, app.packageName, actions, onMovingDone),
             )
         }
@@ -598,8 +705,8 @@ internal fun FavoritesRow(
             AddTile(
                 width = width,
                 onClick = { actions.openAllApps(true) },
-                onFocused = onFocused,
-                modifier = Modifier.maybeFocus(firstFocus, apps.isEmpty()),
+                onFocused = { last = apps.size; onFocused() },
+                modifier = Modifier.maybeFocus(firstFocus, apps.isEmpty()).maybeFocus(returnFocus, last >= apps.size),
             )
         }
     }
@@ -641,21 +748,70 @@ internal fun MediaRow(
     }
 }
 
+/** A row with something to say instead of tiles. It can be highlighted, or you could never move to it. */
 @Composable
-internal fun HomeAssistantRow(entities: List<HaEntity>, firstFocus: FocusRequester?, actions: HomeActions, onFocused: () -> Unit) {
+private fun MessageRow(row: HomeRow.Message, firstFocus: FocusRequester?, onClick: () -> Unit, onFocused: () -> Unit) {
+    Column {
+        RowTitle(row.type.title)
+        Surface(
+            onClick = onClick,
+            modifier = Modifier
+                .padding(horizontal = EdgePadding, vertical = 14.dp)
+                .widthIn(max = 560.dp)
+                .maybeFocus(firstFocus, true)
+                .onFocusChanged { if (it.isFocused) onFocused() },
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = Color.White.copy(alpha = 0.10f), contentColor = TextPrimary,
+                focusedContainerColor = Color.White, focusedContentColor = Color.Black,
+            ),
+        ) {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                Text(row.text, style = MaterialTheme.typography.bodyMedium)
+                Text("Open Settings", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HomeAssistantRow(
+    entities: List<HaEntity>,
+    firstFocus: FocusRequester?,
+    actions: HomeActions,
+    movingId: String? = null,
+    onMovingDone: () -> Unit = {},
+    onFocused: () -> Unit,
+) {
+    val rowState = rememberLazyListState()
+    // Keep the tile being moved on screen.
+    LaunchedEffect(movingId, entities.map { it.entityId }) {
+        val idx = entities.indexOfFirst { it.entityId == movingId }
+        if (idx >= 0) {
+            val visible = rowState.layoutInfo.visibleItemsInfo.map { it.index }
+            if (idx !in visible.drop(1).dropLast(1)) rowState.animateScrollToItem((idx - 1).coerceAtLeast(0))
+        }
+    }
     Column {
         RowTitle(SectionType.HOME_ASSISTANT.title)
         LazyRow(
+            state = rowState,
             contentPadding = PaddingValues(horizontal = EdgePadding, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             itemsIndexed(entities, key = { _, e -> e.entityId }) { index, entity ->
+                val moving = entity.entityId == movingId
                 HaTile(
                     entity = entity,
-                    onClick = { actions.tapEntity(entity) },
-                    onLongClick = { actions.holdEntity(entity) },
+                    moving = moving,
+                    onClick = { if (!moving) actions.tapEntity(entity) },
+                    onLongClick = { if (!moving) actions.holdEntity(entity) },
                     onFocused = onFocused,
-                    modifier = Modifier.maybeFocus(firstFocus, index == 0),
+                    modifier = Modifier
+                        .animateItem()
+                        .maybeFocus(firstFocus, index == 0)
+                        .moveKeys(moving, { actions.moveEntity(entity.entityId, it) }, onMovingDone),
                 )
             }
         }
@@ -696,11 +852,14 @@ internal fun AppGridRow(
 
 /** While an app is being moved, Left/Right reorder it and OK/Back finish. */
 internal fun Modifier.moveKeys(moving: Boolean, pkg: String, actions: HomeActions, onDone: () -> Unit): Modifier =
+    moveKeys(moving, { actions.moveFavorite(pkg, it) }, onDone)
+
+internal fun Modifier.moveKeys(moving: Boolean, onMove: (Int) -> Unit, onDone: () -> Unit): Modifier =
     onPreviewKeyEvent { ev ->
         if (!moving) return@onPreviewKeyEvent false
         when (ev.key) {
-            Key.DirectionLeft -> if (ev.type == KeyEventType.KeyDown) actions.moveFavorite(pkg, -1)
-            Key.DirectionRight -> if (ev.type == KeyEventType.KeyDown) actions.moveFavorite(pkg, 1)
+            Key.DirectionLeft -> if (ev.type == KeyEventType.KeyDown) onMove(-1)
+            Key.DirectionRight -> if (ev.type == KeyEventType.KeyDown) onMove(1)
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back, Key.Escape ->
                 if (ev.type == KeyEventType.KeyUp) onDone()
             else -> Unit
@@ -730,7 +889,7 @@ internal fun LazyListScope.homeRows(
             )
             is HomeRow.Media -> MediaRow(row, requester, actions, cardWidth) { onRowFocused(index, it, row.type) }
             is HomeRow.Message -> RowTitle(row.type.title, row.text)
-            is HomeRow.Home -> HomeAssistantRow(row.entities, requester, actions) { onRowFocused(index, null, null) }
+            is HomeRow.Home -> HomeAssistantRow(row.entities, requester, actions, movingPackage, onMovingDone) { onRowFocused(index, null, null) }
             is HomeRow.AppGrid -> AppGridRow(row, settings, repo, requester, actions) { onRowFocused(index, null, null) }
         } }
     }

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Homescreen</string>
+    <string name="home_button_label">Homescreen: Home button</string>
+    <string name="home_button_description">Opens Homescreen when you press the Home button, or when the TV shows its own home screen. It only uses the Home button and notices when the TV\'s own home screen appears. It cannot read what is on the screen.</string>
 </resources>

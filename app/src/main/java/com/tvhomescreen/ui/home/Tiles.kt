@@ -294,6 +294,7 @@ fun HaTile(
     height: Dp = 88.dp,
     onFocused: () -> Unit = {},
     onLongClick: (() -> Unit)? = null,
+    moving: Boolean = false,
 ) {
     val accent = LocalAccent.current
     val activeColor = if (entity.domain == "light") Color(0xFFFFC857) else if (accent == Color.White) Color(0xFF4C8DFF) else accent
@@ -330,7 +331,7 @@ fun HaTile(
             Column(Modifier.padding(start = 14.dp)) {
                 Text(entity.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    entity.displayState,
+                    if (moving) "◀ ▶ move · OK when done" else entity.displayState,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     modifier = Modifier.alpha(0.7f),

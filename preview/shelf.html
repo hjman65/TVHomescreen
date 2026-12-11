@@ -18,24 +18,27 @@
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
 body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#F4F4F7}
 #stage:focus{outline:none}
-#stage{position:absolute;left:0;top:0;width:960px;height:540px;transform-origin:0 0;overflow:hidden;background:#0B0B0F;user-select:none;cursor:default}
+#stage{position:absolute;left:0;top:0;width:1067px;height:600px;transform-origin:0 0;overflow:hidden;background:#0B0B0F;user-select:none;cursor:default}
 #legend{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;padding:10px 16px;font-size:14px;color:#B4B4C0}
 #legend kbd{font:inherit;color:#F4F4F7;background:#22222A;border:1px solid #33333D;border-radius:6px;padding:1px 7px;margin-right:4px}
 #legend .s{color:#7D7D8C}
 .layer{position:absolute;inset:0}
 #bd img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .7s}
 #bd img.on{opacity:1}
-#shade{background:linear-gradient(to bottom,rgba(0,0,0,.15) 0,rgba(0,0,0,.25) 38%,rgba(11,11,15,.92) 62%,#0B0B0F 100%)}
+#shade{background:linear-gradient(to bottom,rgba(0,0,0,.3) 0,rgba(0,0,0,.22) 45%,rgba(11,11,15,.86) 80%,#0B0B0F 100%)}
 #shade2{background:linear-gradient(to right,rgba(0,0,0,.75) 0,transparent 55%)}
-#hero{position:absolute;left:0;top:0;width:100%;height:254px;transition:height .35s ease}
-#heroIn{position:absolute;left:48px;bottom:20px;max-width:560px;transition:opacity .2s}
+/* The title and its buttons at the top, one row at a time at the bottom, as ShelfHome. */
+#hero{position:absolute;left:0;top:30px;width:100%}
+#heroIn{margin-left:48px;max-width:560px;transition:opacity .2s}
 #heroIn.out{opacity:0}
+#heroBtns{margin:14px 0 0 48px;display:none;gap:10px}
+#hero.btns #heroBtns{display:flex}
+.hb{height:38px;padding:0 18px 0 14px;border-radius:999px;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.16);font-size:14px;font-weight:600;transition:transform .15s,background .15s}
+.hb svg{width:20px;height:20px;fill:currentColor}.hb.f{background:#fff;color:#000;transform:scale(1.06)}
 .hl{font-size:11px;font-weight:700;letter-spacing:1.2px;color:#B4B4C0;text-transform:uppercase;margin-bottom:8px}
 .ht{font-size:34px;font-weight:700;letter-spacing:-.3px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#hero.small .ht{font-size:22px;font-weight:600;letter-spacing:0}
 .hm{font-size:14px;font-weight:500;color:#B4B4C0;margin-top:10px;white-space:pre;overflow:hidden}
-.ho{font-size:14px;line-height:20px;color:rgba(244,244,247,.85);margin-top:10px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;transition:opacity .3s}
-#hero.small .ho{display:none}
+.ho{font-size:14px;line-height:20px;color:rgba(244,244,247,.85);margin-top:10px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;transition:opacity .3s}
 #top{position:absolute;top:24px;right:48px;display:flex;align-items:center;gap:10px;z-index:3}
 #clock{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
 .pill{height:44px;padding:0 18px;border-radius:999px;display:flex;align-items:center;text-shadow:0 1px 5px rgba(0,0,0,.45)}
@@ -43,7 +46,7 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
 .pill .dv{width:1px;height:18px;margin:0 14px;background:rgba(255,255,255,.4)}
 #wx{display:flex;align-items:center;gap:8px;font-size:18px;font-weight:600}
 #wx svg{width:22px;height:22px;fill:#F4F4F7}
-#fx{width:960px;height:540px;pointer-events:none}
+#fx{width:1067px;height:600px;pointer-events:none}
 .bb{width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.3);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);display:grid;place-items:center;transition:transform .15s,background .15s}
 .bb svg{width:22px;height:22px;fill:#fff}
 .bb.f{background:#fff;box-shadow:none;transform:scale(1.12)}.bb.f svg{fill:#000}
@@ -55,14 +58,14 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
 .fc{width:720px}.ctl{width:560px}
 .fch{display:flex;align-items:center;gap:16px}.fch svg{width:44px;height:44px;fill:#F4F4F7}
 .fch .t{font-size:44px;font-weight:600;margin-right:2px}.fch b{display:block;font-size:22px;font-weight:500}.fch span{font-size:14px;color:#B4B4C0}
-.hrs{display:flex;margin-top:22px;padding-bottom:18px;border-bottom:1px solid rgba(255,255,255,.1)}
-.hr{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px}.hr i{font-style:normal;font-size:14px;color:#B4B4C0}
-.hr svg{width:28px;height:28px;fill:#F4F4F7}.hr b{font-size:16px;font-weight:500}
+.fch{height:56px}.hrs{height:294px;margin-top:18px;display:flex;align-items:center;overflow:hidden}.hrt{display:flex;transition:transform .2s ease}
+.hr{flex:none;width:60px;padding:12px 0;border-radius:14px;display:flex;flex-direction:column;align-items:center}.hr.f{background:rgba(255,255,255,.14)}.hr i{font-style:normal;font-size:13px;color:#B4B4C0;margin-bottom:10px;white-space:nowrap}
+.hr svg{width:26px;height:26px;fill:#F4F4F7;margin-bottom:4px}.hr .rp svg{margin:0}.hb2{height:112px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px}.hb2 b{font-size:16px;font-weight:500}.hb2 u{width:8px;border-radius:4px}
 .rp{height:18px;font-size:12px;color:#9CC8FF;display:flex;align-items:center;gap:3px}.rp svg{width:12px!important;height:12px!important;fill:#7FB8FF!important}
-.days{padding-top:12px}
-.day{display:flex;align-items:center;height:40px;font-size:15px;font-weight:500}
+.days{margin-top:18px}
+.day{display:flex;align-items:center;height:42px;padding:0 12px;border-radius:12px;font-size:15px;font-weight:500}
 .day .d{width:90px}.day>svg{width:24px;height:24px;fill:#F4F4F7}.day .rp{width:70px;padding-left:12px}
-.day .lo{width:48px;text-align:right;color:#B4B4C0}.day .dh{width:40px}
+.day .lo{width:48px;text-align:right;color:#B4B4C0}.day .dh{width:40px}.day .dc{font-size:20px;color:#B4B4C0}.day.f{background:rgba(255,255,255,.14)}
 .bar{flex:1;margin:0 14px;height:6px;border-radius:3px;background:rgba(255,255,255,.1);position:relative}
 .bar b{position:absolute;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#7FB8FF,#FFC857)}
 .pbtn{margin-top:14px;padding:12px 16px;border-radius:12px;font-size:15px;font-weight:500}.pbtn.f{background:#fff;color:#000}
@@ -88,8 +91,10 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
 #ambLine{position:absolute;left:64px;bottom:56px;display:flex;align-items:center;gap:12px;font-size:22px;font-weight:500}
 #ambLine svg{width:24px;height:24px;fill:#F4F4F7}#ambLine i{font-style:normal;color:#B4B4C0}
 #ambTitle{position:absolute;right:64px;bottom:60px;font-size:14px;font-weight:500;color:#B4B4C0}
-#list{position:absolute;left:0;right:0;bottom:0;top:254px;overflow:hidden;transition:top .35s ease}
-#rows{padding:4px 0 64px;transition:transform .3s ease}
+#list{position:absolute;left:0;right:0;bottom:22px;height:320px;overflow:hidden}
+#rows{position:absolute;inset:0}
+.row{position:absolute;left:0;bottom:0;opacity:0;pointer-events:none;transform:translateY(60px);transition:opacity .26s,transform .3s ease}
+.row.past{transform:translateY(-60px)}.row.on{opacity:1;pointer-events:auto;transform:none}
 .rt{padding:14px 48px 0;font-size:16px;font-weight:600;color:#B4B4C0}
 .track{display:flex;gap:22px;width:max-content;transition:transform .25s ease}
 .tile{flex:none;display:flex;flex-direction:column;align-items:center}
@@ -130,15 +135,15 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
 .mi{margin-top:4px;padding:12px 16px;border-radius:12px;font-size:15px;font-weight:500}
 .mi.f{background:#fff;color:#000}
 .mis{padding-top:8px}
-.set{right:0;top:0;bottom:0;width:440px;border-radius:24px 0 0 24px;background:#17171D;padding:24px 12px 24px 12px;overflow:hidden;overflow:clip;display:flex;flex-direction:column}
+.set{right:18px;top:18px;bottom:18px;width:348px;border-radius:28px;background:#17171D;box-shadow:inset 1px 1px 0 rgba(255,255,255,.45),inset -1px -1px 0 rgba(255,255,255,.18),inset 0 0 0 1px rgba(255,255,255,.1),0 12px 40px rgba(0,0,0,.45);padding:20px 12px 14px 12px;overflow:hidden;overflow:clip;display:flex;flex-direction:column}
 #setWrap{flex:1;min-height:0;overflow:hidden;overflow:clip;position:relative}
-.set h2{margin:0 20px 12px;font-size:34px;font-weight:700}
+.set h2{margin:0 16px 10px;font-size:22px;font-weight:700}
 .set h3{margin:14px 20px 4px;font-size:12px;font-weight:600;color:#7D7D8C}
 #setList{transition:transform .25s ease;padding-bottom:20px}
-.si{display:flex;align-items:center;gap:12px;padding:9px 20px;border-radius:16px}
+.si{display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:12px}
 .si div{flex:1}
-.si b{display:block;font-size:16px;font-weight:500}
-.si span{font-size:14px;color:#B4B4C0}
+.si b{display:block;font-size:14px;font-weight:500}
+.si span{font-size:12px;color:#B4B4C0}
 .si.f{background:#fff;color:#000}.si.f span{color:#444}
 .si em{font-style:normal;font-size:20px;color:#7D7D8C}.si.f em{color:#000}
 .apps{inset:0;padding:36px 56px 0;overflow:hidden}
@@ -162,30 +167,30 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
 .pa svg{width:52%;height:52%;fill:#fff}
 /* The side drawer: Left past the leftmost item opens it, like the Apple TV side menu. */
 #hero,#top,#list{transition:translate .32s cubic-bezier(.3,0,.8,.15)}
-#stage.drawer #hero,#stage.drawer #top,#stage.drawer #list{translate:28px 0;transition-duration:.5s;transition-timing-function:cubic-bezier(.2,0,0,1)}
+#stage.drawer #hero,#stage.drawer #top,#stage.drawer #list{translate:36px 0;transition-duration:.5s;transition-timing-function:cubic-bezier(.2,0,0,1)}
 #handle{position:absolute;left:3px;top:50%;margin-top:-12px;width:2px;height:24px;border-radius:2px;background:rgba(255,255,255,.28);z-index:4;transition:opacity .18s}
 #handle i{position:absolute;left:3px;top:-2px;width:4px;height:4px;border-radius:50%;background:#4CD964}
 #stage.drawer #handle,#stage.amb #handle,#stage.ambShow #handle{opacity:0}
 #scrim{position:absolute;inset:0;background:rgba(0,0,0,.32);opacity:0;pointer-events:none;z-index:5;transition:opacity .32s linear}
 #stage.drawer #scrim{opacity:1;pointer-events:auto;transition-duration:.5s}
 /* A floating pane of frosted glass: blurred backdrop, soft white tint, a sheen in the top corner and a bright rim. */
-#drawer{position:absolute;left:9px;top:9px;bottom:9px;width:170px;padding:14px 7px;box-sizing:border-box;border-radius:18px;z-index:6;display:flex;flex-direction:column;gap:3px;overflow:hidden;
+#drawer{position:absolute;left:18px;top:18px;bottom:18px;width:212px;padding:18px 10px;box-sizing:border-box;border-radius:28px;z-index:6;display:flex;flex-direction:column;gap:3px;overflow:hidden;
   background:linear-gradient(to bottom,rgba(255,255,255,.16),rgba(255,255,255,.05) 50%,rgba(255,255,255,.09)),rgba(20,20,28,.30);
   -webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);
   box-shadow:inset 1px 1px 0 rgba(255,255,255,.45),inset -1px -1px 0 rgba(255,255,255,.18),inset 0 0 0 .75px rgba(255,255,255,.12),0 12px 40px rgba(0,0,0,.35);
-  translate:calc(-100% - 20px) 0;transition:translate .32s cubic-bezier(.3,0,.8,.15);pointer-events:none}
+  translate:calc(-100% - 36px) 0;transition:translate .32s cubic-bezier(.3,0,.8,.15);pointer-events:none}
 #drawer::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 0 0,rgba(255,255,255,.16),transparent 70%)}
 #stage.drawer #drawer{translate:0 0;transition-duration:.5s;transition-timing-function:cubic-bezier(.2,0,0,1);pointer-events:auto}
 #drawerRows{display:flex;flex-direction:column;gap:3px}
-#drawer p{margin:auto 0 0 8px;font-size:11px;color:rgba(255,255,255,.5);position:relative}
-.dr{position:relative;display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:12px;color:#F4F4F7;transition:background .18s,color .18s,scale .18s cubic-bezier(.2,0,0,1)}
+#drawer p{margin:auto 0 0 12px;font-size:12px;color:rgba(255,255,255,.5);position:relative}
+.dr{position:relative;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:18px;color:#F4F4F7;transition:background .18s,color .18s,scale .18s cubic-bezier(.2,0,0,1)}
 .dr.f{background:rgba(255,255,255,.94);color:#000;scale:1.03}
-.dr.me{padding:6px 8px;margin-bottom:11px}.dr.me::after{content:"";position:absolute;left:8px;right:8px;bottom:-7px;height:1px;background:rgba(255,255,255,.12)}
-.dr .ic{position:relative;width:13px;height:13px;flex:none}.dr .ic svg{width:13px;height:13px;fill:currentColor}
-.dr .ic i{position:absolute;right:-2px;top:-2px;width:5px;height:5px;border-radius:50%;background:#4CD964}
-.dr .pa{width:24px;height:24px;font-size:11px}
+.dr.me{padding:8px 12px;margin-bottom:11px}.dr.me::after{content:"";position:absolute;left:8px;right:8px;bottom:-7px;height:1px;background:rgba(255,255,255,.12)}
+.dr .ic{position:relative;width:22px;height:22px;flex:none}.dr .ic svg{width:22px;height:22px;fill:currentColor}
+.dr .ic i{position:absolute;right:-2px;top:-2px;width:9px;height:9px;border-radius:50%;background:#4CD964}
+.dr .pa{width:36px;height:36px;font-size:15px}
 .dr b{display:block;font-size:14px;font-weight:500}.dr.me b{font-size:16px}
-.dr small{display:block;font-size:10px;opacity:.65}
+.dr small{display:block;font-size:12px;opacity:.65}
 /* Settings pages, the profile editor and the first-launch setup */
 .si.off{opacity:.45}
 .si .pa{width:30px;height:30px;font-size:13px}
@@ -207,7 +212,7 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
 .mini{margin-top:auto;width:380px;height:214px;border-radius:14px;padding:14px;position:relative;box-shadow:0 0 0 1px rgba(255,255,255,.12)}
 .mini .mt{margin:0;font-size:15px}.mini .pa{position:absolute;right:14px;top:12px;width:22px;height:22px;font-size:10px}
 .mini .tl{position:absolute;left:14px;bottom:14px;display:flex;gap:8px}.mini .tl i{width:56px;height:32px;border-radius:7px;background:rgba(255,255,255,.18)}.mini .tl i:first-child{background:var(--accB)}
-.setup .set{position:relative;width:440px;flex:none;border-radius:24px 0 0 24px;background:rgba(23,23,29,.95)}
+.setup .set{position:relative;right:0;top:0;bottom:0;width:440px;box-shadow:none;padding:24px 12px;flex:none;border-radius:24px 0 0 24px;background:rgba(23,23,29,.95)}
 #toast{position:absolute;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;z-index:20;background:#22222A;border-radius:999px;padding:10px 20px;font-size:14px;font-weight:500;white-space:nowrap;transition:opacity .2s,transform .2s;pointer-events:none}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 #splash{position:absolute;inset:0;z-index:15;display:grid;place-items:center;background:#000 center/cover;opacity:0;pointer-events:none;transition:opacity .25s}
@@ -223,7 +228,7 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
   <div class="layer" id="shade2"></div>
   <div class="layer" id="ambArt"><img alt=""><img alt=""></div>
   <canvas class="layer" id="fx" width="1920" height="1080"></canvas>
-  <div id="hero"><div id="heroIn"></div></div>
+  <div id="hero"><div id="heroIn"></div><div id="heroBtns"><div class="hb" data-h="0"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span></span></div><div class="hb" data-h="1"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg><span>Details</span></div></div></div>
   <div id="top"><div class="pill" id="pill" data-top="wx" title="Forecast"><span id="wx"></span><i class="dv" id="dv"></i><span id="clock"></span></div></div>
   <div id="handle"><i id="badge"></i></div>
   <div id="list"><div id="rows"></div></div>
@@ -237,8 +242,8 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
 <div id="legend">
   <span><kbd>← ↑ → ↓</kbd>move (← at the left edge: menu)</span><span><kbd>Enter</kbd>OK</span><span><kbd>M</kbd>or hold Enter: options</span>
   <span><kbd>Esc</kbd>Back</span><span><kbd>H</kbd>Home</span><span><kbd>S</kbd>Settings</span><span><kbd>W</kbd>change the weather</span><span><kbd>Z</kbd>screensaver</span><span><kbd>P</kbd>who's watching</span>
-  <span>OK on the weather: forecast</span><span>Hold OK on a light, or OK on the thermostat: controls</span>
-  <span class="s">Sample apps and artwork. Mouse works too: hover to highlight, click for OK, right-click for options.</span>
+  <span>OK on the weather: the week, then OK on a day for its hours</span><span>Hold OK on a smart-home tile: brightness, move or remove</span>
+  <span class="s">Sample apps and artwork. Mouse works too: hover to highlight, scroll to change rows, click for OK, right-click for options.</span>
 </div>
 
 <script>
@@ -364,7 +369,7 @@ const PICS = {
 const UNITS = { AUTO:"Automatic", CELSIUS:"Celsius (°C)", FAHRENHEIT:"Fahrenheit (°F)" };
 // What each profile keeps for itself, as ProfileData in Settings.kt. The weather place and Home Assistant are shared.
 const PKEYS = ["wallpaper","backdrops","accent","tile","labels","clock","sections","favorites","hidden","wxShow","wxBg","unit","idle","ambArt"];
-const DEFAULTS = { profiles:[{ id:"p1", name:"Alex", color:0, icon:"INITIAL", canSet:true }, { id:"p2", name:"Sam", color:1, icon:"STAR", canSet:true, data:{ wallpaper:"AURORA", accent:"PINK", favorites:[3,1,7,2,9].map(i => APPS[i] && APPS[i].pkg).filter(Boolean) } }], active:"p1", ask:true, wallpaper:"MIDNIGHT", backdrops:true, accent:"WHITE", tile:"MEDIUM", labels:"ON_FOCUS", clock:true, wxShow:true, wxBg:true, unit:"AUTO", place:"", wx:"RAIN", idle:5, ambArt:true, playScene:"", homeScene:"", updateDemo:true,
+const DEFAULTS = { ha:HA.map(e => e.id), profiles:[{ id:"p1", name:"Alex", color:0, icon:"INITIAL", canSet:true }, { id:"p2", name:"Sam", color:1, icon:"STAR", canSet:true, data:{ wallpaper:"AURORA", accent:"PINK", favorites:[3,1,7,2,9].map(i => APPS[i] && APPS[i].pkg).filter(Boolean) } }], active:"p1", ask:true, wallpaper:"MIDNIGHT", backdrops:true, accent:"WHITE", tile:"MEDIUM", labels:"ON_FOCUS", clock:true, wxShow:true, wxBg:true, unit:"AUTO", place:"", wx:"RAIN", idle:5, ambArt:true, playScene:"", homeScene:"", updateDemo:true,
   // A brand-new install: the first-launch setup runs. The admin manages profiles and shared settings.
   setupDone:false, admin:"p1", pin:"",
   sections:Object.fromEntries(SECTIONS.map(s => [s[0], true])), favorites:APPS.slice(0,7).map(a => a.pkg), hidden:[] };
@@ -378,7 +383,7 @@ let featIdx = 0, moving = null, ov = null, scrollX = {}, toastT, featT, bdT, bdF
 const stage = $("#stage"), rowsEl = $("#rows");
 
 function buildRows() {
-  const w = TILE[S.tile][1], cols = Math.max(3, Math.floor((960 - 96 + 22) / (w + 22)));
+  const w = TILE[S.tile][1], cols = Math.max(3, Math.floor((1067 - 96 + 22) / (w + 22)));
   const favs = S.favorites.map(p => byPkg[p]).filter(Boolean), out = [];
   for (const [t] of SECTIONS) {
     if (!S.sections[t]) continue;
@@ -387,10 +392,10 @@ function buildRows() {
     if (t === "CONTINUE_WATCHING" && cw.length) out.push({ key:t, kind:"media", title:SEC[t], play:true, items:cw.map(m => ({ m })) });
     if (t === "NEXT_UP" && cw.length > 2) out.push({ key:t, kind:"media", title:SEC[t], play:true, items:cw.slice(2).map(m => ({ m })) });
     if (t === "RECENTLY_ADDED") out.push({ key:t, kind:"media", title:SEC[t], play:false, items:LATEST.map(m => ({ m })) });
-    if (t === "HOME_ASSISTANT") out.push({ key:t, kind:"ha", title:SEC[t], items:HA.map(e => ({ e })) });
+    if (t === "HOME_ASSISTANT" && S.ha.length) out.push({ key:t, kind:"ha", title:SEC[t], items:S.ha.map(id => HA.find(e => e.id === id)).filter(Boolean).map(e => ({ e })) });
     if (t === "ALL_APPS") {
       const rest = APPS.filter(a => !S.favorites.includes(a.pkg) && !S.hidden.includes(a.pkg));
-      for (let i = 0; i < rest.length; i += cols) out.push({ key:"grid-"+i, kind:"grid", title:i ? null : SEC[t], items:rest.slice(i, i+cols).map(a => ({ app:a })) });
+      for (let i = 0; i < rest.length; i += cols) out.push({ key:"grid-"+i, kind:"grid", title:SEC[t], items:rest.slice(i, i+cols).map(a => ({ app:a })) });
     }
   }
   return out;
@@ -410,7 +415,7 @@ function renderRows() {
     if (row.kind === "grid") inner = `<div class="track" style="padding:10px 48px;min-height:60px">${row.items.map((it, c) => appTile(it, r, c, w)).join("")}</div>`;
     if (row.kind === "media") inner = `<div class="track" style="padding:14px 48px">${row.items.map(({ m }, c) => `<div class="tile media" data-r="${r}" data-c="${c}" style="width:248px"><div class="card" style="background-image:url(${m.card})">${m.progress != null ? `<div class="prog"><i><b style="width:${m.progress*100}%"></b></i></div>` : ""}</div><div class="mt">${esc(m.title)}</div>${m.sub ? `<div class="ms">${esc(m.sub)}</div>` : ""}</div>`).join("")}</div>`;
     if (row.kind === "ha") inner = `<div class="track" style="padding:12px 48px;gap:16px">${row.items.map(({ e }, c) => { const on = ON.includes(e.state) && actionable(e), col = e.domain === "light" ? "#FFC857" : S.accent === "WHITE" ? "#4C8DFF" : ACCENT[S.accent][1];
-      return `<div class="ha${on ? " on" : ""}" data-r="${r}" data-c="${c}"><div class="hi" style="${on ? "background:"+col : ""}">${svg(haIcon(e))}</div><div style="padding-left:14px;min-width:0"><div class="n">${esc(e.name)}</div><div class="st">${esc(haState(e))}</div></div></div>`; }).join("")}</div>`;
+      return `<div class="ha${on ? " on" : ""}" data-r="${r}" data-c="${c}"><div class="hi" style="${on ? "background:"+col : ""}">${svg(haIcon(e))}</div><div style="padding-left:14px;min-width:0"><div class="n">${esc(e.name)}</div><div class="st">${moving === e.id ? "◀ ▶ move · OK when done" : esc(haState(e))}</div></div></div>`; }).join("")}</div>`;
     return `<div class="row" data-row="${r}">${title}${inner}</div>`;
   }).join("");
   rows.forEach((row, r) => { const t = rowsEl.children[r].querySelector(".track"); t.style.transition = "none"; t.style.transform = `translateX(${-(scrollX[row.key] || 0)}px)`; t.offsetWidth; t.style.transition = ""; });
@@ -423,6 +428,7 @@ function applyFocus() {
   stage.querySelectorAll(".f").forEach(n => n.classList.remove("f"));
   topI = Math.max(0, Math.min(topI, tops().length - 1));
   tops().forEach((b, i) => b.classList.toggle("f", zone === "top" && i === topI));
+  if (zone === "hero") $(`[data-h="${heroI}"]`).classList.add("f");
   if (!rows.length) { zone = "top"; focusedRow = 0; focusedMedia = null; tops().forEach((b, i) => b.classList.toggle("f", i === topI)); return updateHero(); }
   R = Math.min(R, rows.length - 1); C = Math.min(C, rows[R].items.length - 1);
   if (zone === "list") {
@@ -430,22 +436,24 @@ function applyFocus() {
     const row = rows[R], it = row.items[C];
     focusedRow = R; focusedMedia = it.m || null; focusedSection = it.m ? row.title : null;
     if (row.kind !== "grid") {   // keep the focused item between the side paddings
-      const track = node.parentElement, maxX = Math.max(0, track.scrollWidth - 960);
+      const track = node.parentElement, maxX = Math.max(0, track.scrollWidth - 1067);
       let x = scrollX[row.key] || 0;
       if (node.offsetLeft - x < 48) x = node.offsetLeft - 48;
-      if (node.offsetLeft + node.offsetWidth - x > 912) x = node.offsetLeft + node.offsetWidth - 912;
+      if (node.offsetLeft + node.offsetWidth - x > 1019) x = node.offsetLeft + node.offsetWidth - 1019;
       x = Math.max(0, Math.min(x, maxX)); scrollX[row.key] = x; track.style.transform = `translateX(${-x}px)`;
     }
   }
-  const heroH = focusedRow === 0 ? 540*.47 : 540*.24;
-  $("#hero").style.height = heroH + "px"; $("#list").style.top = heroH + "px";
-  $("#hero").classList.toggle("small", focusedRow !== 0);
-  const rowNode = rowsEl.children[focusedRow], maxY = Math.max(0, rowsEl.scrollHeight - (540 - heroH));
-  rowsEl.style.transform = `translateY(${-Math.min(Math.max(0, rowNode.offsetTop - 4), maxY)}px)`;
+  [...rowsEl.children].forEach((n, i) => { n.classList.toggle("on", i === focusedRow); n.classList.toggle("past", i < focusedRow); });
   updateHero();
 }
 
+/* Buttons on the featured item, as HeroButtons in HomeScreen.kt: only while an app is highlighted in the top row. */
+let heroI = 0;
+const featured = () => FEATURED[featIdx % FEATURED.length];
+const heroButtons = () => focusedRow === 0 && !focusedMedia;
 function updateHero() {
+  $("#hero").classList.toggle("btns", heroButtons());
+  $("#heroBtns span").textContent = featured().progress || CW.includes(featured()) ? "Resume" : "Play";
   const item = focusedMedia || FEATURED[featIdx % FEATURED.length];
   const label = focusedMedia ? focusedSection : "Featured";
   const key = item.id + "|" + label;
@@ -456,7 +464,7 @@ function updateHero() {
       h.classList.remove("out"); }, 200);
     clearTimeout(bdT); bdT = setTimeout(() => setBackdrop(item), 220);
   }
-  if (focusedMedia) { clearTimeout(featT); featT = null; }
+  if (focusedMedia || zone === "hero") { clearTimeout(featT); featT = null; }
   else if (!featT) featT = setTimeout(() => { featT = null; featIdx++; updateHero(); }, 9000);
 }
 function setBackdrop(item) {
@@ -514,6 +522,10 @@ function openMenu(target) {
     if (fav) items.push(["Move", () => startMove(a)]);
     items.push([hid ? "Show in All apps" : "Hide", () => { S.hidden = hid ? S.hidden.filter(p => p !== a.pkg) : [...S.hidden, a.pkg]; save(); refresh(); }],
       ["App info", () => toast("Opens Android's app info on the TV")], ["Uninstall", () => toast("Asks Android to uninstall on the TV")]);
+  } else if (target.e) {   // as EntityMenuDialog
+    const e = target.e; title = e.name; sub = haState(e);
+    items = [["Move", () => { moving = e.id; refresh(); }], ["Remove from home screen", () => { S.ha = S.ha.filter(x => x !== e.id); save(); refresh(); toast("On the TV, add it back in Settings → Home Assistant"); }]];
+    if (hasControls(e)) items.unshift([e.domain === "climate" ? "Temperature and mode" : "Brightness", () => openCtl(e)]);
   } else {
     const m = target.m; title = m.title; sub = m.sub;
     items = [[m.progress != null ? "Resume in Wholphin" : "Play in Wholphin", () => play(m)], ["Show details", () => toast(`On the TV, this shows details for ${m.title}`)]];
@@ -539,7 +551,7 @@ function setRows(top) {
   if (top.pg === "admin") return adminRows();
   if (top.pg === "edit") return editRows(top.pid);
   const a = adminP(), n = S.profiles.length;
-  const switchRow = n > 1 ? [row("Switch profile", "Or select the picture in the top bar", () => { closeOv(); openWho(); })] : [];
+  const switchRow = n > 1 ? [row("Switch profile", "Also in the side menu", () => { closeOv(); openWho(); })] : [];
   if (!canSet()) return [HD(`${me().name}'s settings`),
     row("Settings are off", `${a.name} turned them off for this profile. Ask them to change something.`, null, { off:true }),
     ...switchRow, HD("Preview"), resetRow()];
@@ -652,7 +664,7 @@ function drawSettings() {
 }
 function redraw() { if (!ov) return; if (ov.kind === "set") drawSettings(); else if (ov.kind === "setup") drawSetup(); else if (ov.kind === "who") openWho(ov.edit); }
 function openApps(pick) {
-  const w = TILE[S.tile][1], cols = Math.max(1, Math.floor((960 - 112 + 20) / (w + 40)));
+  const w = TILE[S.tile][1], cols = Math.max(1, Math.floor((1067 - 112 + 20) / (w + 40)));
   ov = { kind:"apps", pick, cols, i:ov && ov.kind === "apps" ? ov.i : 0 };
   const list = [...APPS].sort((a, b) => S.hidden.includes(a.pkg) - S.hidden.includes(b.pkg)); ov.list = list;
   $("#ov").innerHTML = `<div class="sheet apps layer" style="background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.55)),linear-gradient(to bottom right,${WALL[S.wallpaper][1]})">
@@ -667,6 +679,7 @@ function paintOv() {
   motion();
   if (ov.kind === "fc" || ov.kind === "ctl") {
     $("#ov").querySelectorAll("[data-i]").forEach(n => n.classList.toggle("f", +n.dataset.i === ov.i && (n.dataset.m == null || +n.dataset.m === ov.m)));
+    const strip = $("#ov .hrt"); if (strip && ov.i < 24) strip.style.transform = `translateX(${-Math.max(0, Math.min(24 * 60 - 664, (ov.i - 3) * 60))}px)`;
     return;
   }
   const sel = ov.kind === "menu" ? ".mi" : ov.kind === "set" || ov.kind === "setup" ? ".si" : ov.kind === "who" ? ".av" : "#grid .tile";
@@ -809,27 +822,44 @@ function settleHome() { anim($("#hero"), F.fade, 450, 120); anim($("#rows"), [{ 
 /* ---- Forecast, as ForecastDialog in Panels.kt. Sample numbers built around the weather you picked. ---- */
 const WET = ["DRIZZLE","RAIN","STORM","SNOW"];
 function sampleForecast() {
-  const [, kind, night, temp, icon] = WX[S.wx], wet = WET.includes(kind), t0 = new Date(); t0.setMinutes(0, 0, 0);
-  const hours = [0,1,2,3,4,5].map(i => {
-    const d = new Date(t0.getTime() + i * 2 * 3600e3), h = d.getHours(), dark = h < 7 || h >= 19;
-    const ic = i < 2 ? icon : i < 4 ? (wet || kind === "CLOUDY" ? "cloud" : icon) : (dark ? "moon" : "sun");
-    return { label:i ? d.toLocaleTimeString([], { hour:"numeric" }) : "Now", icon:ic, t:temp + [0,1,1,2,2,1][i], p:wet ? [80,60,20,0,0,0][i] : 0 };
-  });
-  const days = [[icon, -5, 3, wet ? 80 : 0], ["cloud", -7, 0, 20], [temp < 4 ? "snow" : "drop", -10, -3, 60], ["sun", -8, -1, 0]]
-    .map(([ic, lo, hi, p], i) => { const d = new Date(Date.now() + i * 864e5);
-      return { label:i ? d.toLocaleDateString([], { weekday:"short" }) : "Today", icon:ic, lo:temp + lo, hi:temp + hi, p }; });
-  return { hours, days };
+  const [, kind, , temp, icon] = WX[S.wx], wet = WET.includes(kind), t0 = new Date(); t0.setMinutes(0, 0, 0);
+  const days = [[icon, -5, 3, wet ? 80 : 0], ["cloud", -7, 0, 20], [temp < 4 ? "snow" : "drop", -10, -3, 60], ["sun", -8, -1, 0], ["cloud", -6, 1, 0], ["drop", -4, 0, 40], ["sun", -7, 2, 0]]
+    .map(([ic, lo, hi, p], i) => { const d = new Date(t0); d.setDate(d.getDate() + i);
+      return { date:d, label:i ? d.toLocaleDateString([], { weekday:"short" }) : "Today", full:i ? d.toLocaleDateString([], { weekday:"long" }) : "Next 24 hours", icon:ic, lo:temp + lo, hi:temp + hi, p }; });
+  const at = (d, h) => { const dark = h < 7 || h >= 20, day = h >= 7 && h <= 14;
+    return { h, label:new Date(2026, 0, 1, h).toLocaleTimeString([], { hour:"numeric" }), icon:day ? d.icon : dark ? "moon" : "cloud", t:Math.round(d.lo + (d.hi - d.lo) * Math.max(0, 1 - Math.abs(h - 15) / 15)), p:day ? d.p : 0 }; };
+  days.forEach((d, i) => { const now = t0.getHours();
+    d.hours = Array.from({ length:24 }, (_, h) => i ? at(d, h) : at(h + now < 24 ? d : days[1], (h + now) % 24)); if (!i) d.hours[0].label = "Now"; });
+  return days;
 }
 const rainPct = p => `<div class="rp">${p >= 10 ? `${svg("drop")} ${p}%` : ""}</div>`;
-function openForecast() {
-  const w = WX[S.wx], f = sampleForecast(), lo = Math.min(...f.days.map(d => d.lo)), hi = Math.max(...f.days.map(d => d.hi)), span = Math.max(1, hi - lo);
-  ov = { kind:"fc", i:0 };
-  $("#ov").innerHTML = `<div id="dim"></div><div class="sheet panel fc">
-    <div class="fch">${svg(w[4])}<span class="t">${temp(w[3])}°</span><div><b>${esc(w[0])}</b><span>${esc(S.place || "Your town")} (sample forecast)</span></div></div>
-    <div class="hrs">${f.hours.map(h => `<div class="hr"><i>${esc(h.label)}</i>${svg(h.icon)}<b>${temp(h.t)}°</b>${rainPct(h.p)}</div>`).join("")}</div>
-    <div class="days">${f.days.map(d => `<div class="day"><span class="d">${esc(d.label)}</span>${svg(d.icon)}${rainPct(d.p)}<span class="lo">${temp(d.lo)}°</span>
-      <div class="bar"><b style="left:${(d.lo - lo) / span * 100}%;width:${Math.max(4, (d.hi - d.lo) / span * 100)}%"></b></div><span class="dh">${temp(d.hi)}°</span></div>`).join("")}</div>
-    <div class="pbtn" data-i="0">Close</div></div>`;
+// The week; OK on a day shows it hour by hour, Back returns to that day.
+function openForecast() { ov = { kind:"fc", i:0, days:sampleForecast(), day:null }; drawForecast(); }
+function drawForecast() {
+  const w = WX[S.wx], days = ov.days, lo = Math.min(...days.map(d => d.lo)), hi = Math.max(...days.map(d => d.hi)), span = Math.max(1, hi - lo), d = ov.day == null ? null : days[ov.day];
+  const head = d ? `${svg(d.icon)}<div><b>${esc(d.full)}</b><span>High ${temp(d.hi)}°  ·  Low ${temp(d.lo)}°${d.p >= 10 ? `  ·  ${d.p}% chance of rain or snow` : ""}</span></div>`
+    : `${svg(w[4])}<span class="t">${temp(w[3])}°</span><div><b>${esc(w[0])}</b><span>${esc(S.place || "Your town")} (sample forecast)</span></div>`;
+  let body;
+  if (d) {
+    const ts = d.hours.map(h => h.t), l = Math.min(...ts), sp = Math.max(1, Math.max(...ts) - l);
+    body = `<div class="hrs"><div class="hrt">${d.hours.map((h, i) => { const v = (h.t - l) / sp; return `<div class="hr" data-i="${i}"><i>${esc(h.label)}</i>${svg(h.icon)}${rainPct(h.p)}<div class="hb2"><b>${temp(h.t)}°</b><u style="height:${14 + 60 * v}px;background:linear-gradient(color-mix(in srgb,#FFC857 ${v * 100}%,#7FB8FF),#7FB8FF)"></u></div></div>`; }).join("")}</div></div>`;
+  } else body = `<div class="days">${days.map((d, i) => `<div class="day" data-i="${i}"><span class="d">${esc(d.label)}</span>${svg(d.icon)}${rainPct(d.p)}<span class="lo">${temp(d.lo)}°</span>
+      <div class="bar"><b style="left:${(d.lo - lo) / span * 100}%;width:${Math.max(4, (d.hi - d.lo) / span * 100)}%"></b></div><span class="dh">${temp(d.hi)}°</span><span class="dc">›</span></div>`).join("")}</div>`;
+  $("#ov").innerHTML = `<div id="dim"></div><div class="sheet panel fc"><div class="fch">${head}</div>${body}<div class="pbtn" data-i="${d ? 24 : 7}">${d ? "Back to the week" : "Close"}</div></div>`;
+  paintOv();
+}
+function forecastKey(k) {
+  const last = ov.day == null ? 7 : 24, week = () => { ov.i = ov.day; ov.day = null; drawForecast(); };
+  if (k === "back") return ov.day == null ? closeOv() : week();
+  if (k === "ok") {
+    if (ov.day != null) return ov.i === last ? week() : undefined;
+    if (ov.i === last) return closeOv();
+    ov.day = ov.i; ov.i = ov.day ? 8 : 0; return drawForecast();
+  }
+  if (ov.day == null) ov.i = Math.max(0, Math.min(last, ov.i + (k === "down" ? 1 : k === "up" ? -1 : 0)));
+  else if (k === "down" && ov.i < last) { ov.hour = ov.i; ov.i = last; }
+  else if (k === "up" && ov.i === last) ov.i = ov.hour || 0;
+  else if (ov.i < last) ov.i = Math.max(0, Math.min(last - 1, ov.i + (k === "right" ? 1 : k === "left" ? -1 : 0)));
   paintOv();
 }
 
@@ -999,7 +1029,7 @@ function setupRows() {
       ...(o.people.length > 1 ? [HD("Profiles"), row("Ask who's watching when the TV turns on", onOff(o.ask), () => o.ask = !o.ask, { cyc:true })] : []),
       nextRow()];
     case 3: return [HD("Layout"),
-      row("Shelf", "A featured shelf up top that folds away as you scroll. (On the TV you can also pick Spotlight or Editorial; this preview shows Shelf.)", null, { val:"●" }),
+      row("Shelf", "The featured movie or show at the top, and one row at a time along the bottom. (On the TV you can also pick Spotlight or Editorial; this preview shows Shelf.)", null, { val:"●" }),
       HD("Background"), row("Background", WALL[L.wallpaper][0], d => L.wallpaper = cyc(WALL, L.wallpaper, d), { cyc:true }),
       HD("Accent color"), row("Accent color", ACCENT[L.accent][0], d => L.accent = cyc(ACCENT, L.accent, d), { cyc:true }),
       nextRow()];
@@ -1054,11 +1084,13 @@ function toggleFav(a) {
   save(); toast(S.favorites.includes(a.pkg) ? `${a.label} added to favorites` : `${a.label} removed from favorites`);
 }
 function startMove(a) { moving = a.pkg; zone = "list"; const r = rows.findIndex(x => x.kind === "fav"); R = r; C = S.favorites.indexOf(a.pkg); }
+const moveList = () => S.ha.includes(moving) ? S.ha : S.favorites;
 function moveBy(d) {
-  const i = S.favorites.indexOf(moving), j = i + d; if (j < 0 || j >= S.favorites.length) return;
-  [S.favorites[i], S.favorites[j]] = [S.favorites[j], S.favorites[i]]; C = j; save(); refresh();
+  const l = moveList(), i = l.indexOf(moving), j = i + d; if (j < 0 || j >= l.length) return;
+  [l[i], l[j]] = [l[j], l[i]]; C = j; save(); refresh();
 }
 function ok() {
+  if (zone === "hero") return heroI === 0 ? play(featured()) : toast(`On the TV, this shows details for ${featured().title}`);
   if (zone === "top") return tops()[topI] && openForecast();
   const row = rows[R], it = row.items[C];
   if (it.add) return openApps(true);
@@ -1074,11 +1106,13 @@ function ok() {
   }
 }
 function back() { focusedRow = 0; zone = "list"; R = 0; C = 0; scrollX = {}; renderRows(); applyFocus(); }
-function refresh() { applyLook(); renderRows(); if (moving) C = S.favorites.indexOf(moving); applyFocus(); }
+function refresh() { applyLook(); renderRows(); if (moving) C = moveList().indexOf(moving); applyFocus(); }
 
 /* Up/Down picks the item in the next row whose centre is nearest, like Compose's focus search. */
 function vertical(d) {
-  if (zone === "top") { if (d > 0) { zone = "list"; applyFocus(); } return; }
+  if (zone === "top") { if (d > 0) { zone = heroButtons() ? "hero" : "list"; applyFocus(); } return; }
+  if (zone === "hero") { if (d > 0) zone = "list"; else if (tops().length) { zone = "top"; topI = 0; } return applyFocus(); }
+  if (R === 0 && d < 0 && heroButtons()) { zone = "hero"; heroI = 0; return applyFocus(); }
   const n = R + d;
   if (n < 0) { if (!tops().length) return; zone = "top"; topI = 0; return applyFocus(); }
   if (n >= rows.length) return;
@@ -1089,11 +1123,11 @@ function vertical(d) {
 }
 
 /* ---- Weather effects: the same drawing as WeatherEffects in the app ---- */
-const fx = $("#fx").getContext("2d"); fx.scale(2, 2);
+const fx = $("#fx").getContext("2d"); fx.scale(1920 / 1067, 1.8);
 const rnd = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const drops = (n, seed) => { const r = rnd(seed); return Array.from({ length:n }, () => ({ x:r(), p:r(), s:.75 + r() * .5, z:r() })); };
 const FIELD = { stars:drops(70, 11), clouds:drops(6, 3), DRIZZLE:drops(45, 7), RAIN:drops(140, 7), STORM:drops(160, 7), SNOW:drops(100, 7) };
-const W = 960, H = 540;
+const W = 1067, H = 600;
 function glow(cx, cy, r, rgb, a) { const g = fx.createRadialGradient(W*cx, H*cy, 0, W*cx, H*cy, H*r); g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(1, `rgba(${rgb},0)`); fx.fillStyle = g; fx.fillRect(0, 0, W, H); }
 function stars(t, amt = 1) { FIELD.stars.slice(0, 70 * amt).forEach(d => { fx.fillStyle = `rgba(255,255,255,${.25 + .5 * (.5 + .5 * Math.sin(t * (.6 + d.s) + d.p * 6.28))})`; fx.beginPath(); fx.arc(d.x * W, d.p * H * .6, .6 + d.z, 0, 7); fx.fill(); }); }
 function clouds(t, n, a) {
@@ -1177,7 +1211,7 @@ function key(k, long) {
     else if (k === "back" || k === "home") return closeOv();
     return paintOv();
   }
-  if (ov && ov.kind === "fc") { if (k === "ok" || k === "back") closeOv(); return; }
+  if (ov && ov.kind === "fc") return forecastKey(k);
   if (ov && ov.kind === "ctl") {
     const n = ctlRows(), e = ov.e;
     if (k === "up") ov.i = Math.max(0, ov.i - 1); else if (k === "down") ov.i = Math.min(n - 1, ov.i + 1);
@@ -1235,12 +1269,12 @@ function key(k, long) {
   if (k === "left" || k === "right") {
     const d = k === "left" ? -1 : 1;
     // Left with nothing further left opens the side drawer.
-    if (d < 0 && (zone === "top" ? topI === 0 : C === 0)) return openDrawer();
-    if (zone === "top") topI = Math.max(0, Math.min(tops().length - 1, topI + d)); else C = Math.max(0, Math.min(rows[R].items.length - 1, C + d));
+    if (d < 0 && (zone === "top" ? topI === 0 : zone === "hero" ? heroI === 0 : C === 0)) return openDrawer();
+    if (zone === "top") topI = Math.max(0, Math.min(tops().length - 1, topI + d)); else if (zone === "hero") heroI = Math.max(0, Math.min(1, heroI + d)); else C = Math.max(0, Math.min(rows[R].items.length - 1, C + d));
     return applyFocus();
   }
   if (k === "ok" && !long) return ok();
-  if ((k === "ok" && long) || k === "menu") { if (zone === "list") { const it = rows[R].items[C]; if (it.app || it.m) openMenu(it); else if (it.e && hasControls(it.e)) openCtl(it.e); } }
+  if ((k === "ok" && long) || k === "menu") { if (zone === "list") { const it = rows[R].items[C]; if (it.app || it.m || (it.e && isAdmin())) openMenu(it); else if (it.e && hasControls(it.e)) openCtl(it.e); } }
 }
 
 /* Keyboard: Enter held for half a second counts as a long press, as on the remote. */
@@ -1263,15 +1297,17 @@ addEventListener("keydown", e => {
 addEventListener("keyup", e => { if ((e.key === "Enter" || e.key === " ") && holdT) { clearTimeout(holdT); holdT = null; if (!held) key("ok"); } });
 
 /* Mouse: hover highlights, click is OK, right-click is the options menu. */
-const hit = t => t.closest("[data-r],[data-top],[data-d],.mi,.si,.pbtn,.step,.mode,.av");
+const hit = t => t.closest("[data-r],[data-top],[data-h],[data-d],.mi,.si,.pbtn,.step,.mode,.av");
 stage.addEventListener("mousemove", e => {
   lastAct = Date.now(); if (amb) return;
   const n = hit(e.target); if (!n || n.classList.contains("f") || moving) return;
   if (drawer && !ov) { if (n.dataset.d) { drawer.i = +n.dataset.d; drawDrawer(); } return; }
   if (ov) { if (ov.kind === "apps" && n.dataset.r === "g") ov.i = +n.dataset.c; else if (n.dataset.i) { ov.i = +n.dataset.i; if (n.dataset.m != null) ov.m = +n.dataset.m; } else return; return paintOv(); }
-  if (n.dataset.top) { zone = "top"; topI = tops().indexOf(n); } else { zone = "list"; R = +n.dataset.r; C = +n.dataset.c; }
+  if (n.dataset.h) { zone = "hero"; heroI = +n.dataset.h; } else if (n.dataset.top) { zone = "top"; topI = tops().indexOf(n); } else { zone = "list"; R = +n.dataset.r; C = +n.dataset.c; }
   applyFocus();
 });
+let wheelT = 0;
+stage.addEventListener("wheel", e => { e.preventDefault(); if (ov || drawer || amb || moving || Math.abs(e.deltaY) < 4 || Date.now() - wheelT < 350) return; wheelT = Date.now(); key(e.deltaY > 0 ? "down" : "up"); }, { passive:false });
 stage.addEventListener("click", e => {
   if (amb) return key("ok");
   const st = e.target.closest("[data-step]"); if (st && ov && ov.kind === "ctl") { ov.i = 0; return ctlStep(+st.dataset.step); }
@@ -1286,9 +1322,9 @@ stage.addEventListener("contextmenu", e => { e.preventDefault(); if (hit(e.targe
 
 /* Fit the 960x540 dp screen into the window, above the legend. */
 function fit() {
-  const lh = $("#legend").offsetHeight, s = Math.min(innerWidth / 960, (innerHeight - lh) / 540);
+  const lh = $("#legend").offsetHeight, s = Math.min(innerWidth / 1067, (innerHeight - lh) / 600);
   stage.style.transform = `scale(${s})`;
-  stage.style.left = (innerWidth - 960 * s) / 2 + "px"; stage.style.top = Math.max(0, (innerHeight - lh - 540 * s) / 2) + "px";
+  stage.style.left = (innerWidth - 1067 * s) / 2 + "px"; stage.style.top = Math.max(0, (innerHeight - lh - 600 * s) / 2) + "px";
 }
 addEventListener("resize", fit);
 

@@ -10,12 +10,17 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
@@ -24,6 +29,7 @@ import coil.ImageLoader
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.tvhomescreen.data.Accent
 import com.tvhomescreen.data.AppArt
 import com.tvhomescreen.data.AppInfo
 import com.tvhomescreen.data.AppRepository
@@ -62,7 +68,7 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+@Config(sdk = [34], qualifiers = "w1067dp-h600dp-land-television-288dpi")
 @OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class)
 class ScreenshotTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -315,32 +321,56 @@ class ScreenshotTest {
     }
 
     private val sampleForecast = run {
-        val now = java.time.LocalDateTime.now().withMinute(0).withSecond(0).withNano(0)
-        val kinds = listOf(WeatherKind.RAIN, WeatherKind.RAIN, WeatherKind.CLOUDY, WeatherKind.PARTLY_CLOUDY, WeatherKind.CLEAR, WeatherKind.CLEAR)
-        com.tvhomescreen.weather.Forecast(
-            hours = kinds.mapIndexed { i, k ->
-                com.tvhomescreen.weather.HourForecast(now.plusHours(i * 2L), k, isNight = false, temperature = 8 + i, precipitation = listOf(80, 60, 20, 0, 0, 0)[i])
-            },
-            days = listOf(
-                Triple(WeatherKind.RAIN, 4 to 12, 80), Triple(WeatherKind.CLOUDY, 2 to 9, 20),
-                Triple(WeatherKind.SNOW, -3 to 3, 60), Triple(WeatherKind.CLEAR, -1 to 7, 0),
-            ).mapIndexed { i, (k, t, p) ->
-                com.tvhomescreen.weather.DayForecast(java.time.LocalDate.now().plusDays(i.toLong()), k, t.second, t.first, p)
-            },
-        )
+        val today = java.time.LocalDate.now()
+        val days = listOf(
+            Triple(WeatherKind.RAIN, 4 to 12, 80), Triple(WeatherKind.CLOUDY, 2 to 9, 20),
+            Triple(WeatherKind.SNOW, -3 to 3, 60), Triple(WeatherKind.CLEAR, -1 to 7, 0),
+            Triple(WeatherKind.PARTLY_CLOUDY, 1 to 10, 0), Triple(WeatherKind.DRIZZLE, 3 to 8, 40), Triple(WeatherKind.CLEAR, 0 to 9, 0),
+        ).mapIndexed { i, (k, t, p) ->
+            com.tvhomescreen.weather.DayForecast(today.plusDays(i.toLong()), k, t.second, t.first, p)
+        }
+        // By the hour for all but the last day, as Home Assistant does for days further out.
+        val hours = days.dropLast(1).flatMap { d ->
+            (0..23).map { h ->
+                val warmth = (1 - kotlin.math.abs(h - 15) / 15f).coerceIn(0f, 1f)
+                com.tvhomescreen.weather.HourForecast(
+                    d.date.atTime(h, 0), if (h in 7..14) d.kind else WeatherKind.PARTLY_CLOUDY, isNight = h < 7 || h >= 20,
+                    temperature = (d.low!! + (d.high!! - d.low!!) * warmth).toInt(), precipitation = if (h in 7..14) d.precipitation else 0,
+                )
+            }
+        }.filter { !it.time.isBefore(java.time.LocalDateTime.now().withMinute(0).withSecond(0).withNano(0)) }
+        com.tvhomescreen.weather.Forecast(hours, days)
     }
 
+    /** The weather opens on the week; OK on a day shows its hours and Back returns to that day. */
     @Test fun forecast_dialog() {
         val settings = sampleSettings(LayoutStyle.SHELF)
         val weather = WeatherClient.fromWmo(61, isNight = false, temperature = 9).copy(place = "Springfield")
+        var dismissed = false
         rule.setContent {
             LauncherTheme(settings.accent) {
                 HomeScreen(settings, sampleData(weather), repo, null, {}, emptyFlow(), noActions)
-                com.tvhomescreen.ui.home.ForecastDialog(weather, "Springfield", { Result.success(sampleForecast) }, {})
+                com.tvhomescreen.ui.home.ForecastDialog(weather, "Springfield", { Result.success(sampleForecast) }, { dismissed = true })
             }
         }
+        fun press(key: Key) { rule.onNode(androidx.compose.ui.test.isDialog()).performKeyInput { pressKey(key) }; settle() }
+        fun sees(text: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(text)).fetchSemanticsNodes().isNotEmpty()
         settle()
         captureScreenRoboImage(File(outDir, "25_forecast.png").path)
+        press(Key.DirectionDown); press(Key.DirectionCenter)
+        org.junit.Assert.assertTrue(sees("Back to the week"))
+        press(Key.DirectionRight)
+        captureScreenRoboImage(File(outDir, "25b_forecast_day.png").path)
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog
+        rule.runOnUiThread { dialog.onBackPressedDispatcher.onBackPressed() }; settle()
+        org.junit.Assert.assertTrue(sees("Close"))
+        org.junit.Assert.assertFalse(dismissed)
+        // Back on the same day, so five more steps reach the last one, which has no hours.
+        repeat(5) { press(Key.DirectionDown) }
+        press(Key.DirectionCenter)
+        org.junit.Assert.assertTrue(sees("There's no hour-by-hour forecast for this day yet."))
+        press(Key.DirectionCenter)
+        org.junit.Assert.assertTrue(sees("Close"))
     }
 
     private fun controlShot(name: String, entity: HaEntity) {
@@ -441,4 +471,113 @@ class ScreenshotTest {
     @Test fun settings_main_profiles() = settingsShot("34_settings_profiles", down8)
     @Test fun settings_admin() = settingsShot("35_settings_admin", down8 + Key.Enter)
     @Test fun settings_edit_profile() = settingsShot("36_settings_edit_profile", listOf(Key.Enter))
+
+    /** Pressing Up from any app reaches the featured movie, and OK plays it. */
+    @Test fun featured_movie_can_be_selected() {
+        val opened = mutableListOf<Pair<String, Boolean>>()
+        val actions = object : HomeActions by noActions {
+            override fun openMedia(item: MediaItem, play: Boolean) { opened += item.type to play }
+        }
+        rule.setContent {
+            LauncherTheme(Accent.WHITE) { HomeScreen(sampleSettings(LayoutStyle.SHELF), sampleData(), repo, null, {}, emptyFlow(), actions) }
+        }
+        settle(); press(Key.DirectionRight, 3); press(Key.DirectionUp); settle(); shot("37_featured_selected")
+        press(Key.DirectionCenter)
+        org.junit.Assert.assertEquals(1, opened.size)
+        org.junit.Assert.assertEquals(opened[0].first != "Series", opened[0].second)
+        // Down goes back to the apps, so OK there doesn't open the movie again.
+        press(Key.DirectionDown); settle(); press(Key.DirectionCenter)
+        org.junit.Assert.assertEquals(1, opened.size)
+    }
+
+    /** Moving along a row must not move the rows up or down. */
+    @Test fun moving_sideways_keeps_rows_in_place() {
+        // Android TV scrolls lists differently from phones; this is how Compose tells them apart.
+        org.robolectric.Shadows.shadowOf(ctx.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, true)
+        rule.setContent { Home(sampleSettings(LayoutStyle.SHELF)) }
+        settle(); down(1); settle()
+        fun titleTop() = rule.onNodeWithText("Continue watching").fetchSemanticsNode().positionInRoot.y
+        val before = titleTop()
+        press(Key.DirectionRight); settle()
+        org.junit.Assert.assertEquals(before, titleTop(), 0.5f)
+        press(Key.DirectionRight); settle()
+        org.junit.Assert.assertEquals(before, titleTop(), 0.5f)
+        shot("38_sideways")
+    }
+
+    /** Holding OK opens the menu; the same press must not choose its first entry. */
+    @Test fun releasing_a_held_ok_does_not_open_the_app() {
+        var chosen: com.tvhomescreen.ui.home.AppAction? = null
+        rule.setContent {
+            LauncherTheme(Accent.WHITE) {
+                com.tvhomescreen.ui.home.AppMenuDialog(sampleData().apps.first(), isFavorite = true, isHidden = false, onAction = { chosen = it }, onDismiss = {})
+            }
+        }
+        settle()
+        val menu = rule.onAllNodes(androidx.compose.ui.test.isRoot())[1]
+        fun send(action: Int, repeat: Int) = menu.performKeyPress(androidx.compose.ui.input.key.KeyEvent(
+            android.view.KeyEvent(0, 0, action, android.view.KeyEvent.KEYCODE_DPAD_CENTER, repeat)))
+        send(android.view.KeyEvent.ACTION_DOWN, 8); send(android.view.KeyEvent.ACTION_DOWN, 9); send(android.view.KeyEvent.ACTION_UP, 0)
+        rule.mainClock.advanceTimeBy(600)
+        org.junit.Assert.assertNull(chosen)
+        send(android.view.KeyEvent.ACTION_DOWN, 0); send(android.view.KeyEvent.ACTION_UP, 0)
+        rule.mainClock.advanceTimeBy(600)
+        org.junit.Assert.assertEquals(com.tvhomescreen.ui.home.AppAction.OPEN, chosen)
+    }
+
+    @Test fun settings_appearance() = settingsShot("39_settings_appearance", List(2) { Key.DirectionDown } + Key.Enter)
+    @Test fun settings_about() = settingsShot("40_settings_about", List(12) { Key.DirectionDown } + Key.Enter + List(3) { Key.DirectionDown })
+
+    /** The smaller interface must still fill the whole screen, or dialogs float short of the edges. */
+    @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
+    @Test fun scaled_configuration_covers_the_screen() {
+        val c = com.tvhomescreen.ui.common.scaledConfiguration(ctx)
+        org.junit.Assert.assertEquals(288, c.densityDpi)
+        org.junit.Assert.assertEquals(1920f, c.screenWidthDp * c.densityDpi / 160f, 2f)
+        org.junit.Assert.assertEquals(1080f, c.screenHeightDp * c.densityDpi / 160f, 2f)
+    }
+
+    /** Shelf shows one row at a time, and Up and Down reach every one of them. */
+    @Test fun shelf_shows_one_row_at_a_time() {
+        org.robolectric.Shadows.shadowOf(ctx.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK, true)
+        rule.setContent { Home(sampleSettings(LayoutStyle.SHELF)) }
+        settle()
+        val titles = listOf("Continue watching", "Next up", "Recently added", "Home Assistant", "All apps")
+        fun shown() = titles.filter { t -> rule.onAllNodesWithText(t).fetchSemanticsNodes().any { it.boundsInRoot.height > 1f && it.boundsInRoot.top > 250f } }
+        val seen = mutableListOf(shown())
+        repeat(5) { down(1); settle(); seen += shown(); shot("41_row_${it + 1}") }
+        println("ROWS $seen")
+        org.junit.Assert.assertTrue("$seen", seen.all { it.size <= 1 })
+        org.junit.Assert.assertEquals("$seen", 5, seen.flatten().distinct().size)
+        press(Key.DirectionUp, 5); settle()
+        org.junit.Assert.assertEquals(emptyList<String>(), shown())
+    }
+
+    /** Hold a smart-home tile, then Left and Right move it and OK finishes. */
+    @Test fun smart_home_tiles_can_be_moved() {
+        var settings by androidx.compose.runtime.mutableStateOf(sampleSettings(LayoutStyle.SHELF))
+        var moving by androidx.compose.runtime.mutableStateOf<String?>(null)
+        val all = settings.homeAssistant.entities
+        var menuFor: String? = null
+        val actions = object : HomeActions by noActions {
+            override val canArrangeEntities get() = true
+            override fun showEntityMenu(entity: HaEntity) { menuFor = entity.entityId }
+            override fun moveEntity(entityId: String, delta: Int) {
+                val ha = settings.homeAssistant
+                settings = settings.copy(homeAssistant = ha.copy(entities = movedAmong(ha.entities, entityId, delta, sampleData().haStates.keys)))
+            }
+        }
+        rule.setContent {
+            LauncherTheme(Accent.WHITE) { HomeScreen(settings, sampleData(), repo, moving, { moving = null }, emptyFlow(), actions) }
+        }
+        settle(); down(4); settle()
+        rule.onRoot().performKeyInput { keyDown(Key.DirectionCenter); advanceEventTime(1_000); keyUp(Key.DirectionCenter) }
+        settle()
+        org.junit.Assert.assertEquals(all[0], menuFor)
+        moving = all[0]; settle()
+        press(Key.DirectionRight, 2); settle(); shot("42_moving_tile")
+        org.junit.Assert.assertEquals(listOf(all[1], all[2], all[0]) + all.drop(3), settings.homeAssistant.entities)
+        press(Key.DirectionCenter); settle()
+        org.junit.Assert.assertNull(moving)
+    }
 }

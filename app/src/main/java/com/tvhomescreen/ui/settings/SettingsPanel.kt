@@ -74,6 +74,7 @@ import com.tvhomescreen.BuildConfig
 import com.tvhomescreen.data.AmbientConfig
 import com.tvhomescreen.update.UpdateState
 import com.tvhomescreen.update.Updater
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tvhomescreen.HomeData
 import com.tvhomescreen.LauncherViewModel
@@ -83,13 +84,17 @@ import com.tvhomescreen.data.LabelMode
 import com.tvhomescreen.data.LauncherSettings
 import com.tvhomescreen.data.LayoutStyle
 import com.tvhomescreen.data.MaxProfiles
+import com.tvhomescreen.ui.home.PanelMargin
+import com.tvhomescreen.ui.home.PanelShape
 import com.tvhomescreen.ui.home.ProfileAvatar
 import com.tvhomescreen.ui.home.ProfileColorPicker
 import com.tvhomescreen.ui.home.ProfileIconPicker
 import com.tvhomescreen.ui.home.avatarOf
+import com.tvhomescreen.ui.home.panelRim
 import com.tvhomescreen.data.MediaPlayer
 import com.tvhomescreen.data.TileSize
 import com.tvhomescreen.data.Wallpaper
+import com.tvhomescreen.home.HomeButtonService
 import com.tvhomescreen.homeassistant.HaEntity
 import com.tvhomescreen.setup.PhoneSetupServer
 import com.tvhomescreen.setup.qrCode
@@ -126,8 +131,10 @@ private enum class Page(val title: String) {
     ABOUT("About"),
 }
 
+private val PanelWidth = 348.dp
+
 /**
- * Settings slide over the right side of the screen so the home screen stays visible:
+ * Settings float over the right side of the screen, like the side menu on the left, so the home screen stays visible:
  * layout, wallpaper and accent changes preview live behind the panel.
  */
 @Composable
@@ -165,18 +172,20 @@ fun SettingsPanel(
                 label = "settingsPage",
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .width(440.dp)
+                    .padding(PanelMargin)
+                    .width(PanelWidth)
                     .fillMaxHeight()
-                    .dialogMotion(motion, fromScale = 1f, slideX = 440f)
-                    .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
-                    .background(Surface1),
+                    .dialogMotion(motion, fromScale = 1f, slideX = PanelWidth.value + PanelMargin.value * 2)
+                    .clip(PanelShape)
+                    .background(Surface1)
+                    .panelRim(),
             ) { shown ->
                 val page = shown.last()
-                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) {
                     Text(
                         page.title,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold),
-                        modifier = Modifier.padding(start = 16.dp, top = 32.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.padding(start = 16.dp, top = 22.dp, bottom = 8.dp),
                     )
                     val first = remember { FocusRequester() }
                     LazyColumn(
@@ -253,7 +262,7 @@ private fun LazyListScope.mainPage(ctx: PageContext) {
             icon = Icons.Default.AccountCircle, trailing = Trailing.Chevron)
     }
     if (s.profiles.size > 1) item {
-        MenuRow("Switch profile", ctx.switchProfile, subtitle = "Or select the picture in the top bar", icon = Icons.Default.People)
+        MenuRow("Switch profile", ctx.switchProfile, subtitle = "Also in the side menu", icon = Icons.Default.People)
     }
     item {
         MenuRow("Appearance", { ctx.push(Page.APPEARANCE) },
@@ -992,6 +1001,7 @@ private fun AboutPage(ctx: PageContext) {
                 subtitle = "The TV asks once before this app can install its own updates",
             )
         }
+        HomeButtonRow()
         MenuRow(
             "Make this the default home screen",
             {
@@ -1001,9 +1011,37 @@ private fun AboutPage(ctx: PageContext) {
                     Toast.makeText(context, "This TV doesn't offer a home-app setting. See the README for other options.", Toast.LENGTH_LONG).show()
                 }
             },
-            subtitle = "Some TVs (like Google TV) hide this option. The README explains how to switch anyway.",
+            subtitle = "Many TVs hide or ignore this. If Home still opens something else, use the Home button option above.",
         )
     }
+}
+
+/** Shows whether the Home button service is on; only the TV's own accessibility settings can switch it. */
+@Composable
+private fun HomeButtonRow() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(HomeButtonService.isEnabled(context)) }
+    // Coming back from the accessibility settings.
+    LifecycleResumeEffect(Unit) {
+        on = HomeButtonService.isEnabled(context)
+        onPauseOrDispose { }
+    }
+    MenuRow(
+        "Open with the Home button",
+        { openAccessibilitySettings(context) },
+        subtitle = if (on) "On. Turn it off in the TV's accessibility settings."
+        else "Turn on \"Homescreen: Home button\" in the TV's accessibility settings. It only uses the Home button and can't read your screen.",
+        trailing = Trailing.Toggle(on),
+    )
+}
+
+/** Some TVs (like the Nvidia Shield) only have an empty stand-in for this page, so show the way there instead. */
+private fun openAccessibilitySettings(context: android.content.Context) {
+    val page = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+    val owner = context.packageManager.resolveActivity(page, 0)?.activityInfo?.packageName
+    if (owner != null && !owner.endsWith("frameworkpackagestubs")) return startOrToast(context, page)
+    startOrToast(context, Intent(Settings.ACTION_SETTINGS))
+    Toast.makeText(context, "Go to Device Preferences (or System) → Accessibility → Homescreen: Home button", Toast.LENGTH_LONG).show()
 }
 
 private fun startOrToast(context: android.content.Context, intent: Intent) {

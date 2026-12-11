@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 enum class LayoutStyle(val title: String, val description: String) {
-    SHELF("Shelf", "Apple TV-inspired. A featured shelf up top that folds away as you scroll."),
+    SHELF("Shelf", "Apple TV-inspired. The featured movie or show on top, and one row at a time below."),
     SPOTLIGHT("Spotlight", "One big carousel in the middle. Up and down switch between Apps, Watch and Home."),
     EDITORIAL("Editorial", "A newspaper front page: your show is the headline, apps are a typeset list."),
 }

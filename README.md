@@ -7,19 +7,19 @@ A clean, ad-free home screen for Android TV / Google TV. Your apps come first, y
 ## Features
 
 - **Apps up front.** A favorites row you can reorder, plus an All apps grid. All apps, Settings and the profile switcher live in a side menu: press Left past the leftmost item to open it. Hold OK on any app to add it to favorites, move it, hide it, open App info or uninstall it.
-- **Three layouts.** Each person picks their own in Settings → Appearance. The settings panel slides over the right side of the screen, so you see each change behind it straight away.
-  - **Shelf** is inspired by Apple TV. A featured shelf sits at the top and folds away as you scroll down.
+- **Three layouts.** Each person picks their own in Settings → Appearance. The settings panel floats over the right side of the screen, so you see each change behind it straight away.
+  - **Shelf** is inspired by Apple TV. The featured movie or show is at the top, and one row shows at a time along the bottom of the screen; press Down for the next row. Press Up from your apps to play the featured movie or open the featured show.
   - **Spotlight** is one big carousel in the middle of the screen. Up and down switch between Apps, Watch and Home.
   - **Editorial** is a newspaper front page: the show you're watching is the headline, and apps and devices are a typeset list.
 - **Styling options.** Six wallpapers, six accent colors, three tile sizes, app names (always / when highlighted / never), clock on or off, and Jellyfin artwork as the background on or off.
 - **Jellyfin rows.** Continue watching, Next up and Recently added.
   - In **Wholphin**, selecting an item jumps straight into playback (resuming where you left off). Hold OK to open the details page instead. Recently added opens details by default.
   - Sign in with **Quick Connect** (approve the TV from your phone) or with a username and password.
-- **Home Assistant row.** Pick the lights, switches, scenes, scripts, covers, locks, media players and sensors to show. Select a tile to toggle or run it. Hold OK on a dimmable light to set its brightness, and select a thermostat to change its target temperature and mode. States refresh every 15 seconds while the home screen is visible.
+- **Home Assistant row.** Pick the lights, switches, scenes, scripts, covers, locks, media players and sensors to show. Select a tile to toggle or run it. Select a thermostat to change its target temperature and mode. Hold OK on a tile to move it, remove it, or set a light's brightness. The tiles are shared by all profiles, so only the admin can move or remove them. States refresh every 15 seconds while the home screen is visible.
 - **First-launch setup.** A new install starts with no profiles. Setup walks you through adding everyone (name, color and picture), choosing the admin and an optional admin PIN, the starting look, the weather town and the screensaver.
 - **Profiles.** "Who's watching?" appears when the TV wakes up, and from the side menu (press Left past the leftmost item on the home screen). Each profile signs in to its own Jellyfin account, so Continue watching and Next up are its own, and keeps its own favorite apps, hidden apps, layout, colors, weather display and screensaver. Only the admin adds or removes profiles and changes what everyone shares: Home Assistant, the weather location and updates. The admin can also turn settings off for a profile, for example for kids.
 - **Movie mode.** Choose a Home Assistant scene or script to run when you play something from the home screen (dim the lights), and another for when you come back.
-- **Weather.** The temperature sits top right next to the clock, and the background follows the real sky: sun, clouds, fog, rain, snow and storms, by day and night. Select it for the next hours and days. It uses Open-Meteo for your town (no account needed) or your Home Assistant weather entity.
+- **Weather.** The temperature sits top right next to the clock, and the background follows the real sky: sun, clouds, fog, rain, snow and storms, by day and night. Select it for the week ahead, then select a day to see it hour by hour. It uses Open-Meteo for your town (no account needed) or your Home Assistant weather entity.
 - **Screensaver.** After a few idle minutes the home screen fades to a big clock over the weather and slowly drifting artwork from Jellyfin. Any button brings you back. It can also be the TV's system screensaver (Settings → Screensaver), though Google TV may hide that option.
 - **Updates from GitHub.** The app checks the repo's latest release twice a day. When there is one, a green dot appears on the side menu handle and next to Settings in the side menu, and Settings → About installs it.
 - **Set up from your phone.** Settings shows a QR code. Scan it and type server addresses, passwords and the Home Assistant token on your phone instead of with the remote. This mini web page only works on your local network, only while that settings page is open, and only with the one-time key in the QR code.
@@ -48,17 +48,25 @@ A clean, ad-free home screen for Android TV / Google TV. Your apps come first, y
 
 ### Making it the default home screen
 
-- **Plain Android TV devices** (for example Nvidia Shield and many projectors): press Home after installing. When asked, pick *Homescreen* and choose *Always*. Some devices put this option under Settings → Apps → Default apps → Home app. *Settings → About → Make this the default home screen* opens that page when the TV has one.
-- **Google TV** (Chromecast with Google TV, recent Sony/TCL/Hisense TVs) hides that option. People usually do one of two things:
-  - Use a button-remapping app to send the Home button (or a spare button) to Homescreen.
-  - Disable the stock launcher over ADB. *Some Google TV features (like the account setup screens) stop working while it's disabled.*
-    ```sh
-    adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx
-    adb shell pm disable-user --user 0 com.google.android.tungsten.setupwraith
-    # To undo:
-    adb shell pm enable com.google.android.apps.tv.launcherx
-    adb shell pm enable com.google.android.tungsten.setupwraith
-    ```
+1. In Homescreen, open Settings → **About** → **Open with the Home button**. This opens the TV's accessibility settings. On the Nvidia Shield it opens the main settings; go to Device Preferences → Accessibility from there.
+2. Turn on **Homescreen: Home button** there.
+
+The Home button now opens Homescreen, and so does anything else that would show the TV's own home screen, such as a restart. Holding Home shows your recent apps. The service only uses the Home button and notices when the TV's own home screen appears; it can't read what is on the screen. Nothing on the TV is disabled, so turning it off puts everything back.
+
+- **Another launcher or button app** (Projectivy, Button Mapper) may also be handling the Home button. Turn off its accessibility service, or its Home button action, so the two don't compete.
+- **The switch is greyed out** on some Android 13+ TVs, because the app was sideloaded. Open the app's info page in the TV's settings and choose *Allow restricted settings*, or run `adb shell appops set com.tvhomescreen ACCESS_RESTRICTED_SETTINGS allow`.
+
+*Make this the default home screen* (also under About) opens Android's own home-app setting on TVs that have one. Many, including the Nvidia Shield, still prefer their own launcher afterwards. As a last resort you can disable that launcher over ADB. *Some Google TV features (like the account setup screens) stop working while it's disabled.*
+
+```sh
+# Google TV
+adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx
+adb shell pm disable-user --user 0 com.google.android.tungsten.setupwraith
+# Android TV (for example Nvidia Shield)
+adb shell pm disable-user --user 0 com.google.android.tvlauncher
+# To undo, run the same package names through:
+adb shell pm enable <package>
+```
 
 ## Connecting Jellyfin
 
@@ -114,6 +122,7 @@ app/src/main/java/com/tvhomescreen/
   weather/                 Open-Meteo and Home Assistant weather, forecast
   ambient/                 Screensaver (in the launcher and as a DreamService)
   update/                  GitHub release check, download and install
+  home/                    Accessibility service that opens the launcher with the Home button
   ui/home/                 Home screen layouts, tiles, menus, weather effects, forecast and device panels
   ui/settings/             Slide-over settings panel
   ui/apps/                 All apps / favorites picker
@@ -121,6 +130,5 @@ app/src/main/java/com/tvhomescreen/
 
 ## Ideas for later
 
-- Taking over the Home button on Google TV without ADB, through an accessibility service (the way Projectivy does it).
 - Per-library Jellyfin rows (for example "Movies" and "Shows" separately).
 - Custom wallpapers from a photo URL or USB.
