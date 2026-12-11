@@ -553,6 +553,33 @@ class ScreenshotTest {
         org.junit.Assert.assertEquals(emptyList<String>(), shown())
     }
 
+    /** Down starts each row at its first item, rows remember where you were, and Left and Right never leave a row. */
+    @Test fun rows_start_at_the_first_item_and_remember_your_place() {
+        val titles = sampleData().continueWatching.map { it.title }
+        fun hero() = titles.filter { t -> rule.onAllNodesWithText(t).fetchSemanticsNodes().any { it.boundsInRoot.height > 1f && it.boundsInRoot.top < 250f } }
+        rule.setContent { Home(sampleSettings(LayoutStyle.SHELF)) }
+        settle(); press(Key.DirectionRight, 3); down(1); settle()
+        org.junit.Assert.assertEquals(listOf(titles[0]), hero())
+        press(Key.DirectionRight, 2); settle()
+        org.junit.Assert.assertEquals(listOf(titles[2]), hero())
+        down(1); press(Key.DirectionUp); settle()
+        org.junit.Assert.assertEquals(listOf(titles[2]), hero())
+        // Past the last item, still in the row.
+        press(Key.DirectionRight, titles.size + 2); settle()
+        org.junit.Assert.assertEquals(listOf(titles.last()), hero())
+        // Past the first item: the side menu, not another row.
+        press(Key.DirectionLeft, titles.size); settle()
+        org.junit.Assert.assertTrue(rule.onAllNodesWithText("Right or Back to close").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /** Halfway through changing rows nothing overlaps; the pictures show the change step by step. */
+    @Test fun changing_rows_is_a_short_fade() {
+        rule.setContent { Home(sampleSettings(LayoutStyle.SHELF)) }
+        settle(); rule.mainClock.autoAdvance = false
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        repeat(5) { rule.mainClock.advanceTimeBy(90); shot("43_change_${it + 1}") }
+    }
+
     /** Hold a smart-home tile, then Left and Right move it and OK finishes. */
     @Test fun smart_home_tiles_can_be_moved() {
         var settings by androidx.compose.runtime.mutableStateOf(sampleSettings(LayoutStyle.SHELF))

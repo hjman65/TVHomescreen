@@ -93,8 +93,8 @@ body{font:16px/1.5 Roboto,"Noto Sans","DejaVu Sans",system-ui,sans-serif;color:#
 #ambTitle{position:absolute;right:64px;bottom:60px;font-size:14px;font-weight:500;color:#B4B4C0}
 #list{position:absolute;left:0;right:0;bottom:22px;height:320px;overflow:hidden}
 #rows{position:absolute;inset:0}
-.row{position:absolute;left:0;bottom:0;opacity:0;pointer-events:none;transform:translateY(60px);transition:opacity .26s,transform .3s ease}
-.row.past{transform:translateY(-60px)}.row.on{opacity:1;pointer-events:auto;transform:none}
+.row{position:absolute;left:0;bottom:0;opacity:0;pointer-events:none;transform:translateY(28px);transition:opacity .16s linear,transform .42s cubic-bezier(.4,0,.2,1)}
+.row.past{transform:translateY(-28px)}.row.on{opacity:1;pointer-events:auto;transform:none;transition-delay:.16s,0s;transition-duration:.22s,.42s}
 .rt{padding:14px 48px 0;font-size:16px;font-weight:600;color:#B4B4C0}
 .track{display:flex;gap:22px;width:max-content;transition:transform .25s ease}
 .tile{flex:none;display:flex;flex-direction:column;align-items:center}
@@ -434,6 +434,7 @@ function applyFocus() {
   if (zone === "list") {
     const node = el(R, C); node.classList.add("f");
     const row = rows[R], it = row.items[C];
+    lastCol[colKey(row)] = C;
     focusedRow = R; focusedMedia = it.m || null; focusedSection = it.m ? row.title : null;
     if (row.kind !== "grid") {   // keep the focused item between the side paddings
       const track = node.parentElement, maxX = Math.max(0, track.scrollWidth - 1067);
@@ -546,7 +547,7 @@ const HD = h => ({ h });
 const row = (t, s, act, o = {}) => ({ t, s, act, ...o });
 const cyc = (o, k, d) => { const ks = Object.keys(o); return ks[(ks.indexOf(k) + (d || 1) + ks.length) % ks.length]; };
 const resetRow = () => row("Reset preview", "Back to the sample apps and settings, and the first-launch setup",
-  () => { S = structuredClone(DEFAULTS); scrollX = {}; R = 0; C = 0; zone = "list"; closeOv(); openSetup(true); });
+  () => { S = structuredClone(DEFAULTS); scrollX = {}; lastCol = {}; R = 0; C = 0; zone = "list"; closeOv(); openSetup(true); });
 function setRows(top) {
   if (top.pg === "admin") return adminRows();
   if (top.pg === "edit") return editRows(top.pid);
@@ -962,7 +963,7 @@ function switchTo(id) {
   const cur = me(), next = S.profiles.find(p => p.id === id); if (!next) return;
   cur.data = Object.fromEntries(PKEYS.map(k => [k, structuredClone(S[k])]));
   loadProfile(next);
-  S.active = id; save(); scrollX = {}; R = 0; C = 0; zone = "list"; featIdx = 0;
+  S.active = id; save(); scrollX = {}; lastCol = {}; R = 0; C = 0; zone = "list"; featIdx = 0;
 }
 // "Who's watching?" No "Add profile" here: the admin adds people in Settings.
 function openWho(edit) {
@@ -1074,7 +1075,7 @@ function finishSetup() {
   });
   S.admin = o.admin; S.pin = o.pin; S.ask = o.ask; S.setupDone = true;
   const a = adminP(); S.active = a.id; loadProfile(a);
-  scrollX = {}; R = 0; C = 0; zone = "list"; featIdx = 0; save(); closeOv();
+  scrollX = {}; lastCol = {}; R = 0; C = 0; zone = "list"; featIdx = 0; save(); closeOv();
   toast(`All set. Hi ${a.name}`);
 }
 
@@ -1105,10 +1106,12 @@ function ok() {
     setTimeout(() => { e.state = e.domain === "cover" ? (e.state === "open" ? "closed" : "open") : (e.state === "on" ? "off" : "on"); refresh(); }, 300);
   }
 }
-function back() { focusedRow = 0; zone = "list"; R = 0; C = 0; scrollX = {}; renderRows(); applyFocus(); }
+function back() { lastCol = {}; focusedRow = 0; zone = "list"; R = 0; C = 0; scrollX = {}; renderRows(); applyFocus(); }
 function refresh() { applyLook(); renderRows(); if (moving) C = moveList().indexOf(moving); applyFocus(); }
 
-/* Up/Down picks the item in the next row whose centre is nearest, like Compose's focus search. */
+/* Every row keeps your place in it and starts at its first item, as ShelfHome. All apps keeps the column instead. */
+let lastCol = {};
+const colKey = row => row.kind === "grid" ? "grid" : row.key;
 function vertical(d) {
   if (zone === "top") { if (d > 0) { zone = heroButtons() ? "hero" : "list"; applyFocus(); } return; }
   if (zone === "hero") { if (d > 0) zone = "list"; else if (tops().length) { zone = "top"; topI = 0; } return applyFocus(); }
@@ -1116,10 +1119,7 @@ function vertical(d) {
   const n = R + d;
   if (n < 0) { if (!tops().length) return; zone = "top"; topI = 0; return applyFocus(); }
   if (n >= rows.length) return;
-  const cur = el(R, C), cx = cur.getBoundingClientRect().left + cur.getBoundingClientRect().width / 2;
-  let best = 0, bd = Infinity;
-  rows[n].items.forEach((_, c) => { const b = el(n, c).getBoundingClientRect(), dd = Math.abs(b.left + b.width / 2 - cx); if (dd < bd) { bd = dd; best = c; } });
-  R = n; C = best; applyFocus();
+  R = n; C = lastCol[colKey(rows[n])] || 0; applyFocus();
 }
 
 /* ---- Weather effects: the same drawing as WeatherEffects in the app ---- */
