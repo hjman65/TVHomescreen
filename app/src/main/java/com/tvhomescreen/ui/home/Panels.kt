@@ -1,6 +1,7 @@
 package com.tvhomescreen.ui.home
 
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -13,12 +14,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +38,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +67,7 @@ import androidx.tv.material3.Text
 import com.tvhomescreen.homeassistant.HaEntity
 import com.tvhomescreen.ui.common.MenuRow
 import com.tvhomescreen.ui.common.dialogMotion
+import com.tvhomescreen.ui.common.ignoreHeldOk
 import com.tvhomescreen.ui.common.rememberDialogMotion
 import com.tvhomescreen.ui.theme.LocalAccent
 import com.tvhomescreen.ui.theme.Surface1
@@ -86,6 +93,7 @@ private fun PanelDialog(onDismiss: () -> Unit, width: Dp, content: @Composable (
         Column(
             Modifier
                 .width(width)
+                .ignoreHeldOk()
                 .dialogMotion(motion, fromScale = 0.9f)
                 .clip(RoundedCornerShape(28.dp))
                 .background(Surface1)
@@ -99,29 +107,21 @@ private fun accentOrBlue(accent: Color) = if (accent == Color.White) Color(0xFF4
 
 // ---------------- Forecast ----------------
 
-/** The next hours and days, opened by selecting the weather in the top bar. */
+/** The week ahead, opened by selecting the weather in the top bar. Selecting a day shows it hour by hour. */
 @Composable
 fun ForecastDialog(weather: Weather?, place: String, load: suspend () -> Result<Forecast>, onDismiss: () -> Unit) {
     var result by remember { mutableStateOf<Result<Forecast>?>(null) }
     LaunchedEffect(Unit) { result = load() }
+    var openDay by remember { mutableStateOf<DayForecast?>(null) }
+    var lastDay by remember { mutableIntStateOf(0) }
+    val focus = remember { FocusRequester() }
     val close = remember { FocusRequester() }
 
     PanelDialog(onDismiss, 720.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (weather != null) {
-                Icon(weather.icon(), null, tint = TextPrimary, modifier = Modifier.size(44.dp))
-                Spacer(Modifier.width(16.dp))
-                weather.temperature?.let {
-                    Text("$it°", style = TextStyle(fontSize = 44.sp, fontWeight = FontWeight.SemiBold), color = TextPrimary)
-                    Spacer(Modifier.width(18.dp))
-                }
-            }
-            Column {
-                Text(weather?.description ?: "Forecast", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                if (place.isNotBlank()) Text(place, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-            }
-        }
-        Spacer(Modifier.height(22.dp))
+        BackHandler(openDay != null) { openDay = null }
+        val day = openDay
+        if (day == null) CurrentWeather(weather, place) else DayHeader(day)
+        Spacer(Modifier.height(18.dp))
         val forecast = result?.getOrNull()
         when {
             result == null -> Text("Loading the forecast…", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
@@ -129,41 +129,126 @@ fun ForecastDialog(weather: Weather?, place: String, load: suspend () -> Result<
                 result?.exceptionOrNull()?.message ?: "The forecast isn't available right now.",
                 style = MaterialTheme.typography.bodyMedium, color = TextSecondary,
             )
-            else -> {
-                if (forecast.hours.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth()) {
-                        forecast.hours.forEachIndexed { i, h -> HourCell(h, isFirst = i == 0, modifier = Modifier.weight(1f)) }
+            // Both views are as tall as the week, so the panel doesn't jump between them.
+            else -> Box(Modifier.fillMaxWidth().height(DayRowHeight * forecast.days.size.coerceAtLeast(5)), contentAlignment = Alignment.CenterStart) {
+                if (day == null) {
+                    val temps = forecast.days.flatMap { listOfNotNull(it.low, it.high) }
+                    Column(Modifier.align(Alignment.TopStart)) {
+                        forecast.days.forEachIndexed { i, d ->
+                            DayRow(
+                                d, rangeLow = temps.minOrNull() ?: 0, rangeHigh = temps.maxOrNull() ?: 1,
+                                onClick = { lastDay = i; openDay = d },
+                                modifier = if (i == lastDay) Modifier.focusRequester(focus) else Modifier,
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(18.dp))
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
-                    Spacer(Modifier.height(12.dp))
+                } else {
+                    val hours = forecast.hoursOn(day.date)
+                    if (hours.isNotEmpty()) HourStrip(hours, focus)
+                    else Text("There's no hour-by-hour forecast for this day yet.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                 }
-                val lows = forecast.days.mapNotNull { it.low }
-                val highs = forecast.days.mapNotNull { it.high }
-                val lo = (lows + highs).minOrNull() ?: 0
-                val hi = (lows + highs).maxOrNull() ?: 1
-                forecast.days.forEachIndexed { i, d -> DayRow(d, isToday = i == 0 && d.date == LocalDate.now(), rangeLow = lo, rangeHigh = hi) }
             }
         }
         Spacer(Modifier.height(14.dp))
-        MenuRow("Close", onDismiss, Modifier.focusRequester(close))
+        if (day == null) MenuRow("Close", onDismiss, Modifier.focusRequester(close))
+        else MenuRow("Back to the week", { openDay = null }, Modifier.focusRequester(close))
+        LaunchedEffect(day, forecast != null) {
+            withFrameNanos { }
+            // The day or hour if there is one to highlight, otherwise the button.
+            val list = forecast != null && if (day == null) forecast.days.isNotEmpty() else forecast.hoursOn(day.date).isNotEmpty()
+            runCatching { (if (list) focus else close).requestFocus() }
+        }
     }
-    LaunchedEffect(Unit) { runCatching { close.requestFocus() } }
+}
+
+private val DayRowHeight = 42.dp
+
+@Composable
+private fun CurrentWeather(weather: Weather?, place: String) {
+    Row(Modifier.height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (weather != null) {
+            Icon(weather.icon(), null, tint = TextPrimary, modifier = Modifier.size(44.dp))
+            Spacer(Modifier.width(16.dp))
+            weather.temperature?.let {
+                Text("$it°", style = TextStyle(fontSize = 44.sp, fontWeight = FontWeight.SemiBold), color = TextPrimary)
+                Spacer(Modifier.width(18.dp))
+            }
+        }
+        Column {
+            Text(weather?.description ?: "Forecast", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+            if (place.isNotBlank()) Text(place, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        }
+    }
 }
 
 @Composable
-private fun HourCell(h: HourForecast, isFirst: Boolean, modifier: Modifier) {
+private fun DayHeader(day: DayForecast) {
+    Row(Modifier.height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Weather(day.kind, false, null, "").icon(), null, tint = TextPrimary, modifier = Modifier.size(44.dp))
+        Spacer(Modifier.width(16.dp))
+        Column {
+            Text(
+                if (day.date == LocalDate.now()) "Next 24 hours" else day.date.dayOfWeek.getDisplayName(DayStyle.FULL, Locale.getDefault()),
+                style = MaterialTheme.typography.titleLarge, color = TextPrimary,
+            )
+            val range = listOfNotNull(day.high?.let { "High $it°" }, day.low?.let { "Low $it°" }, day.precipitation?.takeIf { it >= 10 }?.let { "$it% chance of rain or snow" })
+            Text(range.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        }
+    }
+}
+
+/** One day's hours side by side, with a bar for each temperature. */
+@Composable
+private fun HourStrip(hours: List<HourForecast>, focus: FocusRequester) {
+    // Today starts now; other days start in the morning, with the night before a few steps to the left.
+    val start = remember(hours) { hours.indexOfFirst { it.time.hour >= 8 }.takeIf { hours.first().time.hour == 0 && it > 0 && hours.first().time.toLocalDate() != LocalDate.now() } ?: 0 }
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0))
+    val temps = hours.mapNotNull { it.temperature }
+    val low = temps.minOrNull() ?: 0
+    val span = ((temps.maxOrNull() ?: 1) - low).coerceAtLeast(1).toFloat()
+    LazyRow(Modifier.fillMaxWidth(), state = state) {
+        itemsIndexed(hours) { i, h ->
+            HourCell(h, level = h.temperature?.let { (it - low) / span }, modifier = if (i == start) Modifier.focusRequester(focus) else Modifier)
+        }
+    }
+}
+
+@Composable
+private fun HourCell(h: HourForecast, level: Float?, modifier: Modifier) {
     val context = LocalContext.current
     val now = LocalDateTime.now()
-    val label = if (isFirst && h.time.hour == now.hour && h.time.toLocalDate() == now.toLocalDate()) "Now"
+    val isNow = h.time.hour == now.hour && h.time.toLocalDate() == now.toLocalDate()
+    val label = if (isNow) "Now"
         else h.time.format(DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h a", Locale.getDefault()))
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier
+            .width(60.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (focused) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+            .focusable()
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (focused) TextPrimary else TextSecondary, maxLines = 1)
         Spacer(Modifier.height(10.dp))
-        Icon(Weather(h.kind, h.isNight, null, "").icon(), null, tint = TextPrimary, modifier = Modifier.size(28.dp))
-        Spacer(Modifier.height(8.dp))
-        Text(h.temperature?.let { "$it°" } ?: "–", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+        Icon(Weather(h.kind, h.isNight, null, "").icon(), null, tint = TextPrimary, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.height(4.dp))
         Rain(h.precipitation)
+        Column(Modifier.height(112.dp), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(h.temperature?.let { "$it°" } ?: "–", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            Spacer(Modifier.height(6.dp))
+            if (level != null) {
+                Box(
+                    Modifier
+                        .width(8.dp)
+                        .height(14.dp + 60.dp * level)
+                        .clip(CircleShape)
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Color(0xFF7FB8FF), Amber, level), Color(0xFF7FB8FF)))),
+                )
+            }
+        }
     }
 }
 
@@ -178,9 +263,18 @@ private fun Rain(percent: Int?) {
 }
 
 @Composable
-private fun DayRow(d: DayForecast, isToday: Boolean, rangeLow: Int, rangeHigh: Int) {
-    val label = if (isToday) "Today" else d.date.dayOfWeek.getDisplayName(DayStyle.SHORT, Locale.getDefault())
-    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun DayRow(d: DayForecast, rangeLow: Int, rangeHigh: Int, onClick: () -> Unit, modifier: Modifier) {
+    val label = if (d.date == LocalDate.now()) "Today" else d.date.dayOfWeek.getDisplayName(DayStyle.SHORT, Locale.getDefault())
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().height(DayRowHeight),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent, contentColor = TextPrimary,
+            focusedContainerColor = Color.White.copy(alpha = 0.14f), focusedContentColor = TextPrimary,
+        ),
+    ) { Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.titleSmall, color = TextPrimary, modifier = Modifier.width(90.dp))
         Icon(Weather(d.kind, false, null, "").icon(), null, tint = TextPrimary, modifier = Modifier.size(24.dp))
         Box(Modifier.width(70.dp).padding(start = 12.dp)) { Rain(d.precipitation) }
@@ -201,7 +295,8 @@ private fun DayRow(d: DayForecast, isToday: Boolean, rangeLow: Int, rangeHigh: I
             )
         }
         Text(d.high?.let { "$it°" } ?: "", style = MaterialTheme.typography.titleSmall, color = TextPrimary, modifier = Modifier.width(40.dp))
-    }
+        Icon(Icons.Default.ChevronRight, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+    } }
 }
 
 // ---------------- Home Assistant controls ----------------

@@ -1,5 +1,6 @@
 package com.tvhomescreen.ambient
 
+import android.content.Context
 import android.service.dreams.DreamService
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.tvhomescreen.LauncherApp
+import com.tvhomescreen.ui.common.scaledConfiguration
 import com.tvhomescreen.ui.theme.LauncherTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -35,6 +37,9 @@ class AmbientDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
 
     private val content = mutableStateOf<AmbientContent?>(null)
     private var refresh: Job? = null
+
+    override fun attachBaseContext(base: Context) =
+        super.attachBaseContext(base.createConfigurationContext(scaledConfiguration(base)))
 
     override fun onCreate() {
         super.onCreate()

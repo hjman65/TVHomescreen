@@ -343,6 +343,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         s.copy(homeAssistant = s.homeAssistant.copy(entities = if (entityId in list) list - entityId else list + entityId))
     }
 
+    /** Moves a tile one place left or right. Only the admin arranges what everyone shares. */
+    fun moveEntity(entityId: String, delta: Int) {
+        val shown = _data.value.haStates.keys
+        updateSettings { s ->
+            if (!s.isAdmin) s
+            else s.copy(homeAssistant = s.homeAssistant.copy(entities = movedAmong(s.homeAssistant.entities, entityId, delta, shown)))
+        }
+    }
+
     /** Every entity this launcher knows how to show, for the device picker. */
     suspend fun loadAllEntities(): Result<List<HaEntity>> = runCatching {
         ha.states(currentSettings().homeAssistant)
@@ -680,4 +689,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (messages.isEmpty()) messages += "Nothing to save."
         return messages
     }
+}
+
+/** [list] with [id] moved past its next ([delta] 1) or previous (-1) neighbour that is on screen; the others are skipped over. */
+internal fun movedAmong(list: List<String>, id: String, delta: Int, shown: Set<String>): List<String> {
+    val visible = list.filter { it in shown }
+    val from = visible.indexOf(id)
+    val neighbour = if (from < 0) null else visible.getOrNull(from + delta)
+    if (neighbour == null) return list
+    val rest = list - id
+    return rest.toMutableList().apply { add(rest.indexOf(neighbour) + if (delta > 0) 1 else 0, id) }
 }

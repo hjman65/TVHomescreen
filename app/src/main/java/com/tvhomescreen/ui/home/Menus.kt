@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.Composable
@@ -28,9 +29,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.tvhomescreen.data.AppInfo
+import com.tvhomescreen.homeassistant.HaEntity
 import com.tvhomescreen.jellyfin.MediaItem
 import com.tvhomescreen.ui.common.MenuRow
 import com.tvhomescreen.ui.common.dialogMotion
+import com.tvhomescreen.ui.common.ignoreHeldOk
 import com.tvhomescreen.ui.common.rememberDialogMotion
 import com.tvhomescreen.ui.theme.Surface1
 import com.tvhomescreen.ui.theme.TextSecondary
@@ -44,7 +47,8 @@ internal fun MenuDialog(title: String, subtitle: String?, onDismiss: () -> Unit,
     Dialog(onDismissRequest = motion::dismiss) {
         Column(
             Modifier
-                .width(380.dp)
+                .width(340.dp)
+                .ignoreHeldOk()
                 .dialogMotion(motion)
                 .clip(RoundedCornerShape(24.dp))
                 .background(Surface1)
@@ -113,5 +117,21 @@ fun MediaMenuDialog(
             icon = Icons.Default.PlayArrow,
         )
         MenuRow("Show details", onDetails, icon = Icons.Default.Info)
+    }
+}
+
+/** Holding OK on a smart-home tile. */
+@Composable
+fun EntityMenuDialog(entity: HaEntity, onAdjust: () -> Unit, onMove: () -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
+    MenuDialog(entity.name, entity.displayState, onDismiss) { first ->
+        if (entity.hasControls) {
+            MenuRow(
+                if (entity.domain == "climate") "Temperature and mode" else "Brightness",
+                onAdjust, Modifier.focusRequester(first), icon = Icons.Default.Tune,
+            )
+        }
+        MenuRow("Move", onMove, if (entity.hasControls) Modifier else Modifier.focusRequester(first), icon = Icons.Default.SwapHoriz)
+        MenuRow("Remove from home screen", onRemove, icon = Icons.Default.VisibilityOff,
+            subtitle = "Add it back in Settings → Home Assistant")
     }
 }

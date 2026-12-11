@@ -199,13 +199,15 @@ internal fun SpotlightHome(
                             unfocusedScale = unfocused, focusedScale = 1f, modifier = mod,
                         )
                     }
-                    SpotCategory.HOME -> SpotCarousel(entities.size, 220.dp, carouselFocus) { i, mod, unfocused, onFocus ->
+                    SpotCategory.HOME -> SpotCarousel(entities.size, 220.dp, carouselFocus, { entities[it].entityId }) { i, mod, unfocused, onFocus ->
                         val e = entities[i]
                         SpotHaCard(
                             e, unfocused,
                             onClick = { actions.tapEntity(e) },
+                            onLongClick = { actions.holdEntity(e) },
                             onFocused = { onFocus(); caption = e.name to e.displayState },
-                            modifier = mod,
+                            moving = e.entityId == movingPackage,
+                            modifier = mod.moveKeys(e.entityId == movingPackage, { actions.moveEntity(e.entityId, it) }, onMovingDone),
                         )
                     }
                 }
@@ -236,12 +238,12 @@ internal fun SpotlightHome(
 
 /** Square smart-home card for the Spotlight carousel: big icon, glows when the device is on. */
 @Composable
-private fun SpotHaCard(entity: HaEntity, unfocusedScale: Float, onClick: () -> Unit, onFocused: () -> Unit, modifier: Modifier) {
+private fun SpotHaCard(entity: HaEntity, unfocusedScale: Float, onClick: () -> Unit, onLongClick: () -> Unit, onFocused: () -> Unit, moving: Boolean, modifier: Modifier) {
     val on = entity.isOn && entity.isActionable
     val glow = if (entity.domain == "light") Color(0xFFFFC857) else accentOr(LocalAccent.current, Color(0xFF4C8DFF))
     val shape = RoundedCornerShape(28.dp)
     Surface(
-        onClick = onClick,
+        onClick = onClick, onLongClick = onLongClick,
         modifier = modifier.size(220.dp).onFocusChanged { if (it.isFocused) onFocused() },
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = ClickableSurfaceDefaults.scale(scale = unfocusedScale, focusedScale = 1f),
@@ -266,6 +268,9 @@ private fun SpotHaCard(entity: HaEntity, unfocusedScale: Float, onClick: () -> U
             ) {
                 Icon(haIcon(entity), contentDescription = null, tint = if (on) Color.Black else Color.White, modifier = Modifier.size(48.dp))
             }
+            if (moving) {
+                Text("◀ ▶  OK when done", style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+            }
         }
     }
 }
@@ -276,6 +281,7 @@ private fun SpotCarousel(
     count: Int,
     itemWidth: Dp,
     focus: FocusRequester,
+    itemKey: ((Int) -> Any)? = null,
     item: @Composable (index: Int, modifier: Modifier, unfocusedScale: Float, onFocus: () -> Unit) -> Unit,
 ) {
     val state = rememberLazyListState()
@@ -288,7 +294,7 @@ private fun SpotCarousel(
             horizontalArrangement = Arrangement.spacedBy((-18).dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            items(count) { i ->
+            items(count, key = itemKey) { i ->
                 var focused by remember { mutableStateOf(false) }
                 val a by animateFloatAsState(if (focused) 1f else 0.45f, label = "a")
                 Box(Modifier.alpha(a).onFocusChanged { focused = it.hasFocus }) {
@@ -423,7 +429,9 @@ internal fun EditorialHome(
                 if (entities.isNotEmpty()) {
                     item { ColumnHeading("At home") }
                     itemsIndexed(entities, key = { _, e -> e.entityId }) { _, e ->
-                        InkRow(null, e.name, "", e.displayState, { actions.tapEntity(e) }, null,
+                        val moving = e.entityId == movingPackage
+                        InkRow(null, e.name, "", if (moving) "◀ ▶" else e.displayState, { if (!moving) actions.tapEntity(e) }, { if (!moving) actions.holdEntity(e) },
+                            modifier = Modifier.animateItem().moveKeys(moving, { actions.moveEntity(e.entityId, it) }, onMovingDone),
                             trailingColor = if (e.isOn && e.isActionable) accent else null)
                     }
                 }

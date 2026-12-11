@@ -164,11 +164,10 @@ class WeatherClient(private val http: OkHttpClient) {
                 val kind = haCondition(d.str("condition").orEmpty())?.first ?: return@mapNotNull null
                 DayForecast(t.toLocalDate(), kind, d.num("temperature")?.roundToInt(), d.num("templow")?.roundToInt(), d.num("precipitation_probability")?.roundToInt())
             }.filter { !it.date.isBefore(now.toLocalDate()) }
-            return Forecast(hours.everyOther().take(ForecastHours), days.take(ForecastDays))
+            return Forecast(hours, days.take(ForecastDays))
         }
 
-        const val ForecastHours = 6
-        const val ForecastDays = 4
+        const val ForecastDays = 7
     }
 
     /** Hourly and daily forecast from Open-Meteo, in the place's own time zone. */
@@ -188,7 +187,14 @@ class WeatherClient(private val http: OkHttpClient) {
 
 data class HourForecast(val time: LocalDateTime, val kind: WeatherKind, val isNight: Boolean, val temperature: Int?, val precipitation: Int?)
 data class DayForecast(val date: LocalDate, val kind: WeatherKind, val high: Int?, val low: Int?, val precipitation: Int?)
-data class Forecast(val hours: List<HourForecast>, val days: List<DayForecast>)
+data class Forecast(val hours: List<HourForecast>, val days: List<DayForecast>) {
+    /**
+     * [date] hour by hour. The day that has already started runs on for 24 hours from now, so there is
+     * something to see late in the evening. Empty when the source doesn't look that far ahead by the hour.
+     */
+    fun hoursOn(date: LocalDate): List<HourForecast> =
+        if (date == hours.firstOrNull()?.time?.toLocalDate()) hours.take(24) else hours.filter { it.time.toLocalDate() == date }
+}
 
 /** Parses Open-Meteo's column-style hourly/daily arrays. */
 internal fun parseOpenMeteoForecast(json: String, now: LocalDateTime? = null): Forecast {
@@ -220,11 +226,8 @@ internal fun parseOpenMeteoForecast(json: String, now: LocalDateTime? = null): F
             )
         }
     }
-    return Forecast(hours.everyOther().take(WeatherClient.ForecastHours), days.take(WeatherClient.ForecastDays))
+    return Forecast(hours, days.take(WeatherClient.ForecastDays))
 }
-
-/** Every second entry, starting with the first (hourly data shown every two hours). */
-internal fun <T> List<T>.everyOther(): List<T> = filterIndexed { i, _ -> i % 2 == 0 }
 
 @Serializable
 private data class GeoResponse(val results: List<GeoResult> = emptyList())
