@@ -1,19 +1,8 @@
 package com.tvhomescreen.ui.home
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.unit.Density
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.key.onKeyEvent
@@ -110,15 +99,13 @@ fun HomeWithDrawer(actions: HomeActions, content: @Composable () -> Unit) {
 
     BackHandler(enabled = open) { open = false }
 
-    // One value drives the whole drawer: the glass panel sliding in, the home screen easing aside
+    // One value drives the whole drawer: the panel sliding in, the home screen easing aside
     // and the dimming. It goes out a little quicker than it comes in.
     val reveal by animateFloatAsState(
         if (open) 1f else 0f,
         if (open) tween(Motion.Page, easing = Motion.MoveEasing) else tween(Motion.Medium, easing = Motion.ExitEasing),
         label = "drawer",
     )
-    // The home screen is drawn into this layer too, so the glass can show a blurred copy of what is behind it.
-    val backdrop = rememberGraphicsLayer()
 
     Box(
         Modifier
@@ -146,12 +133,6 @@ fun HomeWithDrawer(actions: HomeActions, content: @Composable () -> Unit) {
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { translationX = reveal * HomeShift.toPx() }
-                .drawWithContent {
-                    if (reveal > 0f) {
-                        backdrop.record { this@drawWithContent.drawContent() }
-                        drawLayer(backdrop)
-                    } else drawContent()
-                }
                 .onKeyEvent { e ->
                     // Left with nothing further left: open the drawer instead.
                     if (open || e.type != KeyEventType.KeyDown || e.key != Key.DirectionLeft) return@onKeyEvent false
@@ -172,7 +153,7 @@ fun HomeWithDrawer(actions: HomeActions, content: @Composable () -> Unit) {
 
         if (open || reveal > 0f) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = reveal }.background(Color.Black.copy(alpha = 0.32f)))
-            GlassPanel(reveal, backdrop) {
+            DrawerPanel(reveal) {
                 entries.forEachIndexed { i, entry ->
                     DrawerRow(entry, selected == i, Modifier.entrance(80 + i * Motion.Stagger, rise = 0f, shiftX = -32f))
                     // The profile sits apart from the rest.
@@ -196,57 +177,24 @@ private val HomeShift = 36.dp
 internal val PanelMargin = 18.dp
 internal val PanelShape = RoundedCornerShape(28.dp)
 
-/**
- * A floating pane of frosted glass: a blurred, slightly brightened copy of the home screen behind
- * it, a soft white tint, a sheen in the top corner and a thin bright rim that catches the light.
- */
+/** The floating menu panel: a plain dark card with a thin bright rim, like the Settings panel. */
 @Composable
-private fun GlassPanel(reveal: Float, backdrop: GraphicsLayer, content: @Composable ColumnScope.() -> Unit) {
-    // Where the panel sits: fully off screen at 0, resting just inside the left edge at 1.
-    fun Density.panelX() = (reveal - 1f) * (DrawerWidth + PanelMargin * 2).toPx()
+private fun DrawerPanel(reveal: Float, content: @Composable ColumnScope.() -> Unit) {
     Box(
         Modifier
             .padding(PanelMargin)
             .width(DrawerWidth)
             .fillMaxHeight()
             .graphicsLayer {
-                translationX = panelX()
+                // Fully off screen at 0, resting just inside the left edge at 1.
+                translationX = (reveal - 1f) * (DrawerWidth + PanelMargin * 2).toPx()
                 shadowElevation = 28.dp.toPx() * reveal
                 shape = PanelShape
                 clip = true
-            },
+            }
+            .background(Surface1)
+            .panelRim(),
     ) {
-        // What is behind the glass, blurred. Blur needs Android 12; older TVs get a stronger tint instead.
-        Box(
-            Modifier
-                .matchParentSize()
-                .graphicsLayer {
-                    val r = 36.dp.toPx()
-                    renderEffect = BlurEffect(r, r, TileMode.Clamp)
-                }
-                .drawBehind {
-                    translate(left = -PanelMargin.toPx() - panelX() + reveal * HomeShift.toPx(), top = -PanelMargin.toPx()) {
-                        drawLayer(backdrop)
-                    }
-                },
-        )
-        val strongTint = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-        Box(Modifier.matchParentSize().background(Color(0xFF14141C).copy(alpha = if (strongTint) 0.95f else 0.30f)))
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.09f))),
-            ),
-        )
-        // Light catching the top corner.
-        Box(
-            Modifier.matchParentSize().background(
-                Brush.radialGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent), center = Offset.Zero, radius = 900f),
-            ),
-        )
-        // The rim: brightest where the light hits, top left and bottom right.
-        Box(
-            Modifier.matchParentSize().panelRim(),
-        )
         Column(
             Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),

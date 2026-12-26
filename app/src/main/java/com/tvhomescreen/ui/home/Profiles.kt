@@ -1,5 +1,7 @@
 package com.tvhomescreen.ui.home
 
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -8,6 +10,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,10 +38,11 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,12 +50,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -58,8 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -141,88 +146,117 @@ fun ProfileAvatar(avatar: Avatar, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
+/** Lets something drawn over the home screen, in the same window, take the remote for itself. */
+class KeyCapture {
+    var handler: ((KeyEvent) -> Boolean)? = null
+}
+
 /**
  * "Who's watching?": shown when the TV wakes up, and from the profile button in the top bar.
  * Back keeps the current profile. Profiles are added and changed in Settings, not here.
+ *
+ * It is drawn over the home screen rather than in a Dialog: a dialog is a second full-screen
+ * window with screen buffers of its own. Focus stays on the home screen underneath, as with the
+ * side menu; [keys] brings the remote here.
  */
 @Composable
 fun ProfilePicker(
     settings: LauncherSettings,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
+    keys: KeyCapture = remember { KeyCapture() },
 ) {
-    val current = remember { FocusRequester() }
+    val profiles = settings.profiles
+    var selected by remember { mutableIntStateOf(profiles.indexOfFirst { it.id == settings.activeProfileId }.coerceAtLeast(0)) }
     val motion = rememberDialogMotion(onDismiss)
-    Dialog(
-        onDismissRequest = motion::dismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .dialogMotion(motion, fromScale = 1.04f)
-                .background(Brush.verticalGradient(listOf(Color(0xFF15182A), Color(0xFF07070B)))),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "Who's watching?",
-                    style = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.SemiBold),
-                    color = TextPrimary,
-                    modifier = Modifier.entrance(rise = 16f),
-                )
-                Spacer(Modifier.height(48.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-                    settings.profiles.forEachIndexed { i, p ->
-                        val locked = p.id == settings.adminProfileId && settings.adminPin.isNotEmpty() && p.id != settings.activeProfileId
-                        ProfileChoice(
-                            label = p.name,
-                            locked = locked,
-                            onClick = { onPick(p.id) },
-                            modifier = if (p.id == settings.activeProfileId) Modifier.focusRequester(current) else Modifier,
-                            outer = Modifier.entrance(120 + i * Motion.Stagger * 2, fromScale = 0.85f),
-                        ) { ProfileAvatar(settings.avatarOf(p), it) }
-                    }
+    val currentProfiles by rememberUpdatedState(profiles)
+    val pick by rememberUpdatedState(onPick)
+
+    BackHandler { motion.dismiss() }
+    DisposableEffect(keys) {
+        // Only a press that also started here counts, so the button that opened this doesn't choose too.
+        var pressed = -1
+        val handler = { e: KeyEvent ->
+            if (e.action == KeyEvent.ACTION_DOWN) {
+                if (e.repeatCount == 0) pressed = e.keyCode
+                when (e.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> selected = (selected - 1).coerceAtLeast(0)
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> selected = (selected + 1).coerceIn(0, currentProfiles.lastIndex.coerceAtLeast(0))
                 }
-                Spacer(Modifier.height(56.dp))
-                Text(
-                    "${settings.adminProfile?.name ?: "The admin"} can add and change profiles in Settings",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextTertiary,
-                    modifier = Modifier.entrance(300 + settings.profiles.size * Motion.Stagger * 2, rise = 8f),
-                )
+            } else if (e.action == KeyEvent.ACTION_UP && pressed == e.keyCode) {
+                pressed = -1
+                when (e.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A ->
+                        if (!e.isCanceled) currentProfiles.getOrNull(selected)?.let { pick(it.id) }
+                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B -> if (!e.isCanceled) motion.dismiss()
+                }
             }
+            true
+        }
+        keys.handler = handler
+        onDispose { if (keys.handler === handler) keys.handler = null }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .dialogMotion(motion, fromScale = 1.04f)
+            .background(Brush.verticalGradient(listOf(Color(0xFF15182A), Color(0xFF07070B)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "Who's watching?",
+                style = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.SemiBold),
+                color = TextPrimary,
+                modifier = Modifier.entrance(rise = 16f),
+            )
+            Spacer(Modifier.height(48.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+                profiles.forEachIndexed { i, p ->
+                    val locked = p.id == settings.adminProfileId && settings.adminPin.isNotEmpty() && p.id != settings.activeProfileId
+                    ProfileChoice(
+                        label = p.name,
+                        locked = locked,
+                        focused = i == selected,
+                        onClick = { onPick(p.id) },
+                        modifier = Modifier.entrance(120 + i * Motion.Stagger * 2, fromScale = 0.85f),
+                    ) { ProfileAvatar(settings.avatarOf(p), it) }
+                }
+            }
+            Spacer(Modifier.height(56.dp))
+            Text(
+                "${settings.adminProfile?.name ?: "The admin"} can add and change profiles in Settings",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextTertiary,
+                modifier = Modifier.entrance(300 + profiles.size * Motion.Stagger * 2, rise = 8f),
+            )
         }
     }
-    LaunchedEffect(Unit) { runCatching { current.requestFocus() } }
 }
 
 @Composable
 private fun ProfileChoice(
     label: String,
     locked: Boolean,
+    focused: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    outer: Modifier = Modifier,
     picture: @Composable (Dp) -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
     val grow by animateFloatAsState(if (focused) 1.1f else 1f, label = "grow")
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = outer.width(150.dp)) {
-        Surface(
-            onClick = onClick,
-            modifier = modifier
-                .onFocusChanged { focused = it.isFocused }
-                .semantics { contentDescription = if (locked) "$label, needs a PIN" else label },
-            shape = ClickableSurfaceDefaults.shape(CircleShape),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = Color.Transparent,
-                focusedContainerColor = Color.Transparent,
-            ),
-            border = ClickableSurfaceDefaults.border(
-                focusedBorder = androidx.tv.material3.Border(BorderStroke(4.dp, Color.White), shape = CircleShape),
-            ),
+    val click by rememberUpdatedState(onClick)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.width(150.dp)) {
+        Box(
+            Modifier
+                .scale(grow)
+                .then(if (focused) Modifier.border(4.dp, Color.White, CircleShape) else Modifier)
+                .pointerInput(Unit) { detectTapGestures { click() } }
+                .semantics {
+                    contentDescription = if (locked) "$label, needs a PIN" else label
+                    selected = focused
+                    onClick { click(); true }
+                },
         ) { picture(132.dp) }
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.scale(grow)) {

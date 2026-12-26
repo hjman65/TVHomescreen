@@ -72,9 +72,12 @@
         <!-- Answers from Android's package installer while updating. -->
         <receiver android:name=".update.InstallResultReceiver" android:exported="false" />
 
-        <!-- Opens this launcher with the Home button where the TV's own launcher always wins. -->
+        <!-- Opens this launcher with the Home button where the TV's own launcher always wins.
+             In a process of its own: Android treats a process with an accessibility service as always in
+             use, so sharing one would stop it from ever asking the launcher to free memory. -->
         <service
             android:name=".home.HomeButtonService"
+            android:process=":homebutton"
             android:exported="true"
             android:label="@string/home_button_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

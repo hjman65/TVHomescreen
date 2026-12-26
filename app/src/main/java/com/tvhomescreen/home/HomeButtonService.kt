@@ -21,6 +21,9 @@ import com.tvhomescreen.MainActivity
  *
  * It only looks at the Home key, and at window changes of the TV's own launcher. It can't read
  * what is on the screen (canRetrieveWindowContent is off).
+ *
+ * It runs in a process of its own (see the manifest), so nothing here can share state with the
+ * launcher itself.
  */
 class HomeButtonService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())

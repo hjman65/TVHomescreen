@@ -62,6 +62,7 @@ import com.tvhomescreen.ui.home.EntityMenuDialog
 import com.tvhomescreen.ui.home.ForecastDialog
 import com.tvhomescreen.ui.home.HomeActions
 import com.tvhomescreen.ui.home.HomeScreen
+import com.tvhomescreen.ui.home.KeyCapture
 import com.tvhomescreen.ui.home.MediaMenuDialog
 import com.tvhomescreen.ui.settings.SettingsPanel
 import com.tvhomescreen.ui.theme.Background
@@ -112,7 +113,7 @@ class MainActivity : ComponentActivity() {
             if (current == null) {
                 Box(Modifier.fillMaxSize().background(Background))
             } else {
-                LauncherTheme(current.accent) { LauncherRoot(vm, current) }
+                LauncherTheme(current.accent) { LauncherRoot(vm, current, overlayKeys) }
             }
         }
     }
@@ -134,6 +135,9 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    // "Who's watching?" takes the remote while it covers the home screen.
+    private val overlayKeys = KeyCapture()
+
     // The key that woke the screensaver; its release is swallowed too.
     private var wakeKey = -1
 
@@ -151,6 +155,7 @@ class MainActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_UP) wakeKey = -1
             return true
         }
+        overlayKeys.handler?.let { return it(event) }
         return super.dispatchKeyEvent(event)
     }
 
@@ -167,7 +172,7 @@ private sealed interface Screen {
 }
 
 @Composable
-private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
+private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings, overlayKeys: KeyCapture) {
     val context = LocalContext.current
     val data by vm.data.collectAsStateWithLifecycle()
 
@@ -357,10 +362,16 @@ private fun LauncherRoot(vm: LauncherViewModel, settings: LauncherSettings) {
     }
 
     if (picking) {
+        // Menus and panels are windows of their own and would sit on top of it.
+        LaunchedEffect(Unit) {
+            showSettings = false; settingsAtJellyfin = false; showForecast = false; controlling = null
+            menuApp = null; menuMedia = null; menuEntity = null
+        }
         ProfilePicker(
             settings = settings,
             onPick = { id -> pickProfile(id) { screen = Screen.Home; backToTop.tryEmit(Unit) } },
             onDismiss = { vm.dismissProfilePicker() },
+            keys = overlayKeys,
         )
     }
 
